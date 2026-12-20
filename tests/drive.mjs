@@ -2,8 +2,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-process.env.ADMIN_USER = 'RUTHVAL'; process.env.ADMIN_PASS = 'x';
-process.env.DRIVE_CSV_L400 = 'https://drive.test/l400.csv'; process.env.DRIVE_CSV_DINAMICA = 'https://drive.test/dinamica.csv';
 const L400 = 'FECHA,FECHA DE CITA,HORA DE CITA,GESTIÓN,VIAJE,VIAJE REAL,DESTINO,CLIENTE,PESO KG,TRANSPORTISTA,PLACA,FASE,CANAL SISTEMA\n'
  + '2/01/2026,3/1/2026,9:00:00,CANAL MODERNO,1000070256-1,1000070256,T.ORIENTE,"TTUS - HUACHIPA, (SECOS)","9.495,080",TRANSPORTES SA,bdc918,4000005486,CNL-OUT-10\n'
  + '2/01/2026,3/1/2026,9:00:00,CANAL MODERNO,1000070256-2,1000070256,T.LIMPIEZA,TTUS,"1.000",TRANSPORTES SA,bdc918,4000005489,CNL-OUT-98\n'
@@ -18,10 +16,11 @@ let hits = 0;
 globalThis.fetch = async u => { hits++; return { ok: true, status: 200, text: async () => (String(u).includes('l400') ? L400 : DIN) }; };
 const { API, setDB } = await import('../supabase/functions/api/core.js');
 const pg = new PGlite();
-for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const wrap = c => ({ q: async (t, p = []) => (await c.query(t, p)).rows, tx: fn => c.transaction(tx => fn(wrap(tx))) });
 setDB(wrap(pg));
-const t = (await API.adminLogin('RUTHVAL', 'x')).token;
+const t = (await API.authCrearPrimera('ruth', 'Ruth', 'secreto1')).token;
+await API.platConfigSet(t, { DRIVE_CSV_L400: 'https://drive.test/l400.csv', DRIVE_CSV_DINAMICA: 'https://drive.test/dinamica.csv' });
 
 // picking: A = {1,2}, B = {3,4}, C = {5,6,7}, D = {8}; una tarea anulada (A) de 4 en B
 const P = [['4000005486', '1', 'C', 100], ['4000005486', '2', 'C', 50], ['4000005489', '3', 'C', 10], ['4000005489', '4', 'C', 10], ['4000005507', '5', 'C', 1], ['4000005507', '6', 'C', 1], ['4000005507', '7', 'C', 1], ['4000005507', '8', 'A', 1]];

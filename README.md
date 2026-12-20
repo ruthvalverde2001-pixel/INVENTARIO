@@ -1,47 +1,28 @@
-# Inventario Canales (GitHub + Supabase)
+# Plataforma de inventarios (CEVA · LATAM 400)
 
-Migración de la app de Apps Script. **`index.html` es el mismo del libro original** (solo se agregó 1 línea con `<title>`, `config.js` y `supabase-shim.js`).
-El shim reemplaza `google.script.run`, así que el HTML sigue llamando a las mismas funciones; ahora las atiende la Edge Function `api`.
+Frontend estático (Vercel/GitHub) + una Edge Function y base de datos en Supabase.
 
-```
-index.html · config.js · supabase-shim.js     frontend (GitHub Pages)
-supabase/migrations/…_schema.sql              tablas (equivalen a las hojas), RLS activo sin políticas
-supabase/functions/api/core.js                Code.gs + AUDITORIA.gs portados (misma lógica)
-supabase/functions/api/index.ts               endpoint HTTP { fn, args } -> { ok, result }
-tests/smoke.mjs                               prueba de humo con Postgres embebido (npm install && npm test)
-```
+- `index.html` · plataforma: login, menú por rol, módulo **Inventario**, **Personas** y **Ajustes**.
+- `canales.html` · app Inventario Canales (el HTML original, sin cambios de diseño ni de lógica).
+- `supabase/functions/api` · backend (port de Code.gs). `supabase/migrations` · tablas.
+
+## Cuentas
+La **primera cuenta** que se crea al abrir la plataforma es la administradora. Desde *Personas* ella crea validadores y asistentes
+(usuario + contraseña que ella decide; contraseñas guardadas cifradas). No hay usuarios ni claves en el código ni en secretos.
+Roles: **administradora** (todo) · **asistente** (administra viajes/cargas, sin gestionar personas) · **validador** (solo captura).
 
 ## Puesta en marcha
-1. Crear el proyecto en Supabase y, con la CLI: `supabase link --project-ref <ref>` y `supabase db push` (o pegar el SQL en el SQL Editor).
-2. Secretos (la contraseña ya no está en el código):
-   `supabase secrets set ADMIN_USER=RUTHVAL ADMIN_PASS=<nueva-clave> ADMIN_TOKEN_SECRET=<texto-largo-aleatorio>`
-3. `supabase functions deploy api --no-verify-jwt`
-4. En `config.js` poner `https://<ref>.supabase.co/functions/v1/api`, subir a GitHub y activar **Settings → Pages → Source: GitHub Actions**.
+1. En GitHub → Settings → Secrets → Actions, crear solo tres: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`.
+2. Actions → *Desplegar Supabase* → Run workflow (crea tablas y publica la función `api`).
+   (Alternativa manual: pegar `supabase/setup.sql` en el SQL Editor y desplegar la función con la CLI.)
+3. En `config.js` poner `https://<ref>.supabase.co/functions/v1/api`. Vercel republica solo.
+4. Abrir la plataforma → crear la cuenta de la administradora → *Personas* → crear validadores.
+5. En *Ajustes* pegar los enlaces CSV del Drive (L400 y DINAMICA) y pulsar *Sincronizar ahora*.
 
-## Cargar datos
-- Desde el administrador (**Cargar documento**): PICKING, STOCK ENTREGAS, MONITOR, DOCUMENTO, igual que antes.
-- Tablas de referencia que antes eran hojas: `validadores`, `mara`, `dinamica_drive`, `drive_viajes`, `picadores`, `usuarios`.
-  Se pueden importar en CSV desde *Table Editor*. El backend también acepta los tipos `MARA`, `VALIDADORES`, `PICADORES`, `DINAMICA` y `DRIVE` en `adminCargar`
-  (no aparecen en el desplegable porque el HTML no se modificó; agregar la `<option>` correspondiente los habilita).
-- `STOCK ENTREGAS` necesita las columnas **FO** y **FASE** en el archivo: en la hoja original eran fórmulas.
+## Drive de Despacho y asignación de FO
+El backend lee las hojas publicadas (Archivo → Compartir → Publicar en la web → pestaña → CSV) cada vez que se abre la lista de viajes.
+Solo se suben **PICKING y STOCK ENTREGAS**: cada entrega se asigna a la fase del picking con exactamente sus códigos (las cantidades pueden
+variar); el FO sale de la fase vía Drive.
 
-## Qué cambió por dentro
-| Apps Script | Supabase |
-|---|---|
-| Hojas | Tablas Postgres con las mismas columnas |
-| `LockService` | `pg_advisory_xact_lock` dentro de transacciones |
-| `CacheService` (esperado 10 min, token admin) | Sin caché (se calcula siempre fresco); token admin firmado con HMAC, vence a las 6 h |
-| `ADMIN_USER/ADMIN_PASS` en el código | Secretos de Supabase |
-
-
-## Drive de Despacho en vivo y asignación de FO
-
-El backend lee las hojas publicadas del Drive (L400 y DINAMICA) cada vez que se abre la lista de viajes (máx. cada 2 min).
-- En Google Sheets: Archivo → Compartir → Publicar en la web → elige **una pestaña** → formato **CSV** → copia el enlace (uno por pestaña).
-- `supabase secrets set DRIVE_CSV_L400="<enlace L400>" DRIVE_CSV_DINAMICA="<enlace DINAMICA>"`
-- L400 aporta fase → FO (VIAJE REAL), cliente, transportista, placa, cita. DINAMICA aporta canal sistema/físico, cono y status.
-
-Solo subes **PICKING y STOCK ENTREGAS** (sin columnas FO/FASE). Cada entrega se asigna a la fase del picking cuyo
-conjunto de códigos coincide exactamente (las cantidades pueden diferir); si una fase agrupa varias entregas se compara
-con la unión. El FO sale de la fase vía Drive. Si algo queda sin asignar, el mensaje de la carga lo lista.
-Funciones extra de la API: `adminSyncDrive`, `adminAsignarEntregas`. Tests: `npm test`.
+## Pruebas
+`npm install && npm test` (smoke + drive + cuentas, con Postgres embebido).

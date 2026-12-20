@@ -1,6 +1,9 @@
 // Edge Function `api`: reemplaza a google.script.run. El navegador manda { fn, args } y recibe { ok, result } | { ok:false, error }.
 import postgres from 'npm:postgres@3';
-import { API, setDB } from './core.js';
+import { API, setDB, verificar } from './core.js';
+
+// Funciones que se pueden llamar sin sesión (solo para entrar); todo lo demás exige el token de la plataforma.
+const PUBLICAS = new Set(['authEstado', 'authCrearPrimera', 'authLogin']);
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 5, prepare: false, idle_timeout: 20 });
 // deno-lint-ignore no-explicit-any
@@ -17,8 +20,9 @@ const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { ...cor
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
-    const { fn, args } = await req.json();
+    const { fn, args, token } = await req.json();
     if (!Object.prototype.hasOwnProperty.call(API, fn)) throw new Error('Función desconocida: ' + fn);
+    if (!PUBLICAS.has(fn)) await verificar(token);
     // deno-lint-ignore no-explicit-any
     const result = await (API as any)[fn](...(Array.isArray(args) ? args : []));
     return json({ ok: true, result: result === undefined ? null : result });

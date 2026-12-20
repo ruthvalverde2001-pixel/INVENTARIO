@@ -2,11 +2,10 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-process.env.ADMIN_USER = 'RUTHVAL'; process.env.ADMIN_PASS = 'clave-de-prueba';
 const { API, setDB } = await import('../supabase/functions/api/core.js');
 
 const pg = new PGlite();
-await pg.exec(readFileSync(new URL('../supabase/migrations/20260101000000_schema.sql', import.meta.url), 'utf8'));
+for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const wrap = c => ({ q: async (t, p = []) => (await c.query(t, p)).rows, tx: fn => c.transaction(tx => fn(wrap(tx))) });
 setDB(wrap(pg));
 const ok = (c, m) => console.log((c ? '  ✔ ' : '  ✘ ') + m);
@@ -14,8 +13,8 @@ const A = API;
 
 // ---- datos de referencia (cargados por la propia app) ----
 await pg.query("insert into validadores (nombre) values ('ANA'),('LUIS')");
-const T = await A.adminLogin('ruthval', 'clave-de-prueba'); assert.ok(T.ok, 'login admin'); const t = T.token;
-assert.equal((await A.adminLogin('RUTHVAL', 'mala')).ok, false);
+const T = await A.authCrearPrimera('ruthval', 'Ruth', 'clave-de-prueba'); assert.ok(T.ok, 'primera cuenta'); const t = T.token;
+assert.equal((await A.adminLogin('RUTHVAL', 'mala')).ok, false); assert.ok((await A.adminLogin('RUTHVAL', 'clave-de-prueba')).ok);
 await assert.rejects(() => A.adminFases('token.falso'), /Sesión/);
 console.log(await A.adminCargar(t, 'MARA', [['CODIGO', 'DESCRIPCION', 'EAN', 'UMA', 'CAMA x PQT', 'CONVERSION PAL / PQT'], ['100001', 'ARROZ 1KG', '7750000000011', 'CJ', 10, 50], ['100002', 'AZUCAR 1KG', '7750000000028', 'CJ', 8, 40]]));
 console.log(await A.adminCargar(t, 'DINAMICA', [['FO REAL', 'FASE', 'CANAL SISTEMA', 'CANAL FISICO', 'STATUS', 'CONO', 'STOCK CARGADO'], ['1000170001', '5001', 'CNL-OUT-70', '1 - 2', 'E', 'VERDE', 'Encontrado']]));

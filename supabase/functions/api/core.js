@@ -176,7 +176,10 @@ const ajCap_ = t => { let n = 0; String(t || '').replace(/No se cargó (\d+) caj
 
 
 /* ---------- catálogos ---------- */
-async function getValidadores() { return (await db.q('select nombre from validadores order by ord')).map(r => r.nombre).filter(x => x); }
+async function getValidadores() {
+  const a = (await db.q("select nombre from cuentas where rol='validador' and activo order by nombre")).map(r => r.nombre), b = (await db.q('select nombre from validadores order by ord')).map(r => r.nombre);
+  return Array.from(new Set(a.concat(b).filter(x => x)));
+}
 async function getMara() {
   const rs = await sel(db, 'mara', ['codigo', 'descripcion', 'ean', 'uma', 'cama_x_pqt']);
   return rs.filter(r => r[0] !== '').map(r => [clean(r[0]), String(r[1]), clean(r[2]), String(r[3]).trim(), Number(r[4]) || 0]);
@@ -457,24 +460,7 @@ async function adminSetLimite(t, fo, lim) {
   return { ok: true };
 }
 
-/* ====================== ADMINISTRADOR ====================== */
-// Usuario y contraseña viven en los secretos de Supabase (ADMIN_USER, ADMIN_PASS); nunca en el código.
-// El token es una firma HMAC con vencimiento (6 h): no necesita guardarse en ninguna parte.
-const hex_ = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
-async function sign_(msg) {
-  const secret = envGet('ADMIN_TOKEN_SECRET') || envGet('ADMIN_PASS') || '', enc = new TextEncoder();
-  const k = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex_(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
-}
-async function adminLogin(u, p) {
-  const U = String(envGet('ADMIN_USER') || '').trim().toUpperCase(), P = envGet('ADMIN_PASS') || '';
-  if (!U || !P || String(u).trim().toUpperCase() !== U || String(p) !== P) return { ok: false, msg: 'Usuario o contraseña incorrectos' };
-  const exp = Date.now() + 6 * 3600000; return { ok: true, token: exp + '.' + await sign_('adm|' + exp) };
-}
-const adm_ = async t => {
-  const [e, s] = String(t || '').split('.');
-  if (!e || !s || !(+e > Date.now()) || s !== await sign_('adm|' + e)) throw new Error('Sesión de administrador vencida. Ingrese de nuevo.');
-};
+/* ====================== ADMINISTRADOR (sesiones y cuentas: ver auth_part.js) ====================== */
 
 const PICK_STD = ['Fase', 'Tarea de almacén', 'Orden de almacén', 'Status de tarea de almacén', 'Cl.proceso almacén', 'UMp destino', 'Producto', 'Descripción producto',
   'Ctd.prev.proced.UMA', 'Ctd.dif.dest.en UMA', 'Ctd.real dest.UMA', 'FeCaducidad', 'FePreferConsum', 'Lote', 'Confirmado por', 'Fecha confirmación', 'Hora de confirmación', 'Peso de carga', 'Cola', 'FO'];
@@ -1002,10 +988,146 @@ async function adminAuditoria(t, fos) {
 }
 
 
+/* ====================== CUENTAS, SESIONES Y PERMISOS ======================
+ *  Las cuentas viven en la tabla `cuentas` (contraseña con PBKDF2 + sal). La primera cuenta que se crea es la administradora.
+ *  Roles: admin (todo) · asistente (funciones de administración, sin gestionar personas) · validador (solo captura).
+ *  Sesión: token firmado (HMAC) con vencimiento de 12 h; la clave de firma se genera sola y se guarda en la tabla `config`. */
+const hex_ = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const unhex_ = s => new Uint8Array((s.match(/../g) || []).map(x => parseInt(x, 16)));
+const ROLES_ = ['admin', 'asistente', 'validador'];
+const SESION_MS = 12 * 3600000;
+let SECRET_ = null;
+async function secret_() {
+  if (SECRET_) return SECRET_;
+  const e = envGet('ADMIN_TOKEN_SECRET'); if (e) return (SECRET_ = e);
+  let r = await db.q("select valor from config where clave='token_secret'");
+  if (!r.length) { await db.q("insert into config(clave,valor) values('token_secret',$1) on conflict (clave) do nothing", [hex_(crypto.getRandomValues(new Uint8Array(32)))]); r = await db.q("select valor from config where clave='token_secret'"); }
+  return (SECRET_ = r[0].valor);
+}
+async function sign_(msg) {
+  const enc = new TextEncoder(), k = await crypto.subtle.importKey('raw', enc.encode(await secret_()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex_(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
+}
+async function hashClave_(clave, saltHex) {
+  const salt = saltHex ? unhex_(saltHex) : crypto.getRandomValues(new Uint8Array(16)), enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(String(clave)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, k, 256);
+  return { salt: hex_(salt), hash: hex_(bits) };
+}
+const igual_ = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+async function tokenDe_(c) {
+  const p = c.usuario + '|' + c.rol + '|' + (Date.now() + SESION_MS);
+  return btoa(p).replace(/=+$/, '') + '.' + await sign_(p);
+}
+/** Valida el token (firma + vencimiento). Devuelve { usuario, rol } o lanza «Sesión…» */
+export async function verificar(t) {
+  const [b, s] = String(t || '').split('.');
+  let p = ''; try { p = atob(b || ''); } catch (e) { /* token mal formado */ }
+  const [usuario, rol, exp] = p.split('|');
+  if (!usuario || !s || !(+exp > Date.now()) || !igual_(s, await sign_(p))) throw new Error('Sesión vencida. Ingrese de nuevo.');
+  return { usuario, rol };
+}
+const adm_ = async t => {
+  const s = await verificar(t);
+  if (s.rol !== 'admin' && s.rol !== 'asistente') throw new Error('Sesión sin permiso de administración. Ingrese de nuevo.');
+  const r = await db.q('select activo from cuentas where usuario=$1', [s.usuario]);
+  if (!r.length || !r[0].activo) throw new Error('Sesión cerrada: la cuenta está desactivada.');
+  return s;
+};
+const soloAdmin_ = async t => { const s = await adm_(t); if (s.rol !== 'admin') throw new Error('Solo la administradora puede hacer esto.'); return s; };
+const yo_ = c => ({ usuario: c.usuario, nombre: c.nombre, cargo: c.cargo || '', rol: c.rol });
+const usuarioOk_ = u => { u = String(u || '').trim().toLowerCase(); if (!/^[a-z0-9._-]{3,30}$/.test(u)) throw new Error('El usuario debe tener de 3 a 30 caracteres (letras, números, punto, guion).'); return u; };
+const claveOk_ = c => { if (String(c || '').length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres.'); return String(c); };
+
+async function authEstado() { return { hayCuentas: (await db.q('select 1 from cuentas limit 1')).length > 0 }; }
+async function authCrearPrimera(usuario, nombre, clave) {
+  usuario = usuarioOk_(usuario); clave = claveOk_(clave); nombre = String(nombre || '').trim(); if (!nombre) throw new Error('Escriba su nombre.');
+  const h = await hashClave_(clave);
+  await db.tx(async d => {
+    await lock_(d);
+    if ((await d.q('select 1 from cuentas limit 1')).length) throw new Error('Ya existe una cuenta. Pídale a la administradora que cree la suya.');
+    await d.q("insert into cuentas(usuario,nombre,cargo,rol,salt,clave_hash,activo,creado) values($1,$2,'Administradora','admin',$3,$4,true,$5)", [usuario, nombre.toUpperCase(), h.salt, h.hash, now()]);
+  });
+  return authLogin(usuario, clave);
+}
+async function authLogin(usuario, clave) {
+  const u = String(usuario || '').trim().toLowerCase(), r = u ? await db.q('select * from cuentas where usuario=$1', [u]) : [];
+  const c = r[0], h = await hashClave_(clave || '', c ? c.salt : undefined);
+  if (!c || !igual_(h.hash, c.clave_hash)) { await new Promise(ok => setTimeout(ok, 400)); return { ok: false, msg: 'Usuario o contraseña incorrectos.' }; }
+  if (!c.activo) return { ok: false, msg: 'Esta cuenta está desactivada. Consulte con la administradora.' };
+  return { ok: true, token: await tokenDe_(c), yo: yo_(c) };
+}
+/** Compatibilidad con la pantalla «Acceso administrador» de la app de canales */
+async function adminLogin(u, p) {
+  const r = await authLogin(u, p); if (!r.ok) return r;
+  if (r.yo.rol === 'validador') return { ok: false, msg: 'Esta cuenta no tiene acceso de administración.' };
+  return { ok: true, token: r.token };
+}
+async function authYo(t) {
+  const s = await verificar(t), r = await db.q('select * from cuentas where usuario=$1', [s.usuario]);
+  if (!r.length || !r[0].activo) throw new Error('Sesión cerrada: la cuenta no está activa.');
+  return yo_(r[0]);
+}
+async function cambiarMiClave(t, actual, nueva) {
+  const s = await verificar(t), r = await db.q('select * from cuentas where usuario=$1', [s.usuario]), c = r[0];
+  if (!c || !igual_((await hashClave_(actual || '', c.salt)).hash, c.clave_hash)) throw new Error('La contraseña actual no es correcta.');
+  const h = await hashClave_(claveOk_(nueva)); await db.q('update cuentas set salt=$1, clave_hash=$2 where usuario=$3', [h.salt, h.hash, s.usuario]);
+  return { ok: true };
+}
+async function cuentasListar(t) {
+  await soloAdmin_(t);
+  return (await db.q('select usuario,nombre,cargo,rol,activo,creado from cuentas order by case rol when \'admin\' then 0 when \'asistente\' then 1 else 2 end, nombre')).map(c => ({ ...yo_(c), activo: !!c.activo, creado: c.creado }));
+}
+async function ultimoAdmin_(d, usuario) { return (await d.q("select usuario from cuentas where rol='admin' and activo and usuario<>$1", [usuario])).length === 0; }
+async function guardarCuenta_(d, c, yoU) {
+  const u = usuarioOk_(c.usuario), rol = String(c.rol || 'validador'), nombre = String(c.nombre || '').trim().toUpperCase();
+  if (ROLES_.indexOf(rol) < 0) throw new Error('Rol no válido.'); if (!nombre) throw new Error('Escriba el nombre.');
+  const activo = c.activo !== false, ex = (await d.q('select * from cuentas where usuario=$1', [u]))[0];
+  if (ex) {
+    if ((rol !== 'admin' || !activo) && ex.rol === 'admin' && await ultimoAdmin_(d, u)) throw new Error('Debe quedar al menos una administradora activa.');
+    if (u === yoU && (rol !== ex.rol || !activo)) throw new Error('No puede cambiar su propio rol ni desactivarse.');
+    await d.q('update cuentas set nombre=$1, cargo=$2, rol=$3, activo=$4 where usuario=$5', [nombre, String(c.cargo || '').trim(), rol, activo, u]);
+    if (c.clave) { const h = await hashClave_(claveOk_(c.clave)); await d.q('update cuentas set salt=$1, clave_hash=$2 where usuario=$3', [h.salt, h.hash, u]); }
+    return 'actualizada';
+  }
+  const h = await hashClave_(claveOk_(c.clave));
+  await d.q('insert into cuentas(usuario,nombre,cargo,rol,salt,clave_hash,activo,creado) values($1,$2,$3,$4,$5,$6,$7,$8)', [u, nombre, String(c.cargo || '').trim(), rol, h.salt, h.hash, activo, now()]);
+  return 'creada';
+}
+async function cuentasGuardar(t, c) { const s = await soloAdmin_(t); let r; await db.tx(async d => { await lock_(d); r = await guardarCuenta_(d, c || {}, s.usuario); }); return { ok: true, msg: 'Cuenta ' + r + '.' }; }
+/** Lote: [{usuario, nombre, clave, rol?}] — ideal para dar de alta a muchos validadores */
+async function cuentasLote(t, filas) {
+  const s = await soloAdmin_(t); const res = { ok: 0, errores: [] };
+  for (const f of (filas || [])) { try { await db.tx(async d => { await lock_(d); await guardarCuenta_(d, { rol: 'validador', ...f }, s.usuario); }); res.ok++; } catch (e) { res.errores.push((f.usuario || '?') + ': ' + e.message); } }
+  return res;
+}
+async function cuentasEliminar(t, usuario) {
+  const s = await soloAdmin_(t), u = String(usuario || '').toLowerCase();
+  if (u === s.usuario) throw new Error('No puede eliminar su propia cuenta.');
+  await db.tx(async d => { await lock_(d); const ex = (await d.q('select rol from cuentas where usuario=$1', [u]))[0]; if (!ex) throw new Error('No existe esa cuenta.');
+    if (ex.rol === 'admin' && await ultimoAdmin_(d, u)) throw new Error('Debe quedar al menos una administradora activa.'); await d.q('delete from cuentas where usuario=$1', [u]); });
+  return { ok: true };
+}
+
+/* ---------- ajustes de la plataforma (enlaces del Drive, guardados en la base) ---------- */
+const AJUSTES_ = ['DRIVE_CSV_L400', 'DRIVE_CSV_DINAMICA'];
+async function cfg_(k) { const e = envGet(k); if (e) return e; const r = await db.q('select valor from config where clave=$1', [k]); return r.length ? String(r[0].valor || '') : ''; }
+async function platConfigGet(t) {
+  await soloAdmin_(t); const o = {}; for (const k of AJUSTES_) o[k] = await cfg_(k);
+  const s = await db.q("select valor from config where clave='drive_sync'"); o.ultima_sync = s.length ? Number(s[0].valor) : 0; return o;
+}
+async function platConfigSet(t, o) {
+  await soloAdmin_(t);
+  for (const k of AJUSTES_) if (o && k in o) { const v = String(o[k] || '').trim(); if (v && !/^https:\/\//i.test(v)) throw new Error('El enlace de ' + k + ' debe empezar con https://');
+    await db.q('insert into config(clave,valor) values($1,$2) on conflict (clave) do update set valor=excluded.valor', [k, v]); }
+  await db.q("delete from config where clave='drive_sync'");
+  return { ok: true };
+}
+
 /* ====================== DRIVE DE DESPACHO EN VIVO ======================
  *  Lee las hojas publicadas del Drive (CSV) y deja al día dinamica_drive (fase, FO, canales, cono) y drive_viajes
  *  (cliente, transportista, placa, cita). Se refresca solo (cada 2 min) al abrir la lista de viajes.
- *  Variables de entorno (URL de «Publicar en la web → CSV» de cada pestaña):  DRIVE_CSV_L400 · DRIVE_CSV_DINAMICA  */
+ *  Los enlaces (Publicar en la web → CSV, uno por pestaña) se guardan en Ajustes de la plataforma. */
 function csvParse_(txt) {
   const out = []; let r = [], c = '', q = false;
   for (let i = 0; i < txt.length; i++) {
@@ -1037,8 +1159,8 @@ const celdaD_ = (r, i) => (i >= 0 && r[i] != null ? String(r[i]).trim() : '');
 const faseValida_ = v => /^\d{5,}$/.test(v);
 
 async function sincronizarDrive_() {
-  const U1 = envGet('DRIVE_CSV_L400'), U2 = envGet('DRIVE_CSV_DINAMICA');
-  if (!U1 && !U2) throw new Error('Falta configurar DRIVE_CSV_L400 / DRIVE_CSV_DINAMICA (supabase secrets set).');
+  const U1 = await cfg_('DRIVE_CSV_L400'), U2 = await cfg_('DRIVE_CSV_DINAMICA');
+  if (!U1 && !U2) throw new Error('Falta configurar los enlaces del Drive (Ajustes de la plataforma).');
   const viajes = [], dinMap = {}; const foDeFase = {}; let nL = 0, nD = 0;
   if (U1) {   // L400: una fila por viaje/fase con VIAJE REAL, cliente, transportista, placa, canal sistema
     const { H, rows } = hojaDrive_(await bajarCsv_(U1));
@@ -1078,7 +1200,7 @@ async function sincronizarDrive_() {
 /** Refresco automático (máx. cada 2 min). Nunca rompe la pantalla: si el Drive falla, se sigue con lo último guardado. */
 async function driveAuto_(forzar) {
   try {
-    if (!envGet('DRIVE_CSV_L400') && !envGet('DRIVE_CSV_DINAMICA')) return;
+    if (!(await cfg_('DRIVE_CSV_L400')) && !(await cfg_('DRIVE_CSV_DINAMICA'))) return;
     const r = await db.q("select valor from config where clave='drive_sync'");
     if (!forzar && r.length && Date.now() - Number(r[0].valor) < 120000) return;
     await sincronizarDrive_();
@@ -1139,4 +1261,5 @@ async function adminAsignarEntregas(t) { await adm_(t); const a = await asignarE
 /* ====================== API (lo que antes se llamaba con google.script.run) ====================== */
 export const API = { getValidadores, getMara, buscarCodigo, getFOs, iniciar, guardarPaleta, getAcumulado, finalizar, reabrirFase, guardarComentario, guardarComCod, finModulado, getCruceHU,
   adminLogin, adminFases, adminSugerirFO, adminAsignarFO, adminCerrar, adminReabrir, adminRegistros, adminGuardarPaleta, adminCargar, adminBorrarFO, adminAjustes, adminFinModulado,
-  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas };
+  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas,
+  authEstado, authCrearPrimera, authLogin, authYo, cambiarMiClave, cuentasListar, cuentasGuardar, cuentasLote, cuentasEliminar, platConfigGet, platConfigSet };
