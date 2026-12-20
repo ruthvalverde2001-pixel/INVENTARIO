@@ -1,0 +1,5 @@
+project_id = "inventario-canales"
+
+# La app no usa Supabase Auth: el acceso de administrador lo valida la propia función (ADMIN_USER / ADMIN_PASS).
+[functions.api]
+verify_jwt = false

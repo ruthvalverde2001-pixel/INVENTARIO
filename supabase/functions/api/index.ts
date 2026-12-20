@@ -1,0 +1,29 @@
+// Edge Function `api`: reemplaza a google.script.run. El navegador manda { fn, args } y recibe { ok, result } | { ok:false, error }.
+import postgres from 'npm:postgres@3';
+import { API, setDB } from './core.js';
+
+const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 5, prepare: false, idle_timeout: 20 });
+// deno-lint-ignore no-explicit-any
+const wrap = (s: any): any => ({ q: (t: string, p: unknown[] = []) => s.unsafe(t, p), tx: (fn: (d: unknown) => unknown) => s.begin((t: unknown) => fn(wrap(t))) });
+setDB(wrap(sql));
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { ...cors, 'Content-Type': 'application/json' } });
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    const { fn, args } = await req.json();
+    if (!Object.prototype.hasOwnProperty.call(API, fn)) throw new Error('Función desconocida: ' + fn);
+    // deno-lint-ignore no-explicit-any
+    const result = await (API as any)[fn](...(Array.isArray(args) ? args : []));
+    return json({ ok: true, result: result === undefined ? null : result });
+  } catch (e) {
+    console.error(e);
+    return json({ ok: false, error: (e as Error).message || String(e) });
+  }
+});

@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inventario Canales</title><script src="config.js"></script><script src="supabase-shim.js"></script>
+<style>
+:root{--navy:#0f2150;--blue:#004aad;--red:#e30a17;--org:#ffbd59;--grn:#00b050;--gry:#666}
+*{box-sizing:border-box}body{margin:0;font-family:"Open Sans",Arial,sans-serif;background:#fff;color:#111}
+.s{display:none;padding:16px;max-width:480px;margin:auto}.s.on{display:block}
+.logo{text-align:center;font:800 40px Arial;color:var(--navy);letter-spacing:-2px;margin:16px 0 4px}.logo b{color:var(--red)}
+.logo small{display:block;font:600 11px Arial;letter-spacing:6px;color:var(--navy)}
+h1{text-align:center;font-weight:400;font-size:17px}
+.card{border:1.5px solid #111;border-radius:20px;padding:14px 18px;margin:12px 0;cursor:pointer}
+.card .t{display:flex;justify-content:space-between;font-weight:700;font-size:15px}
+.fog{margin:14px 0;border-radius:14px;padding-left:8px}.foh{color:#fff;border-radius:10px;padding:7px 12px;font-weight:800;font-size:14px;display:flex;justify-content:space-between}.foh span{font-weight:600;font-size:12px}
+.card .g{color:var(--gry);font-size:14px;margin:4px 0}
+.st{font-weight:700}.PENDIENTE{color:var(--gry)}.PROCESO{color:#f0b400}.EN\ PROCESO{color:var(--org)}.CERRADO,.CUADRADO{color:var(--grn)}.FALTANTE{color:var(--red)}.AJUSTE{color:#0a84c6}.SOBRANTE{color:var(--org)}  .ra td{background:#fff0f0}.ALERTA{color:var(--red)}
+.hl td{background:#fff6e0}.ro td{background:#fff8e6}.OTRA{color:#d98a00}.vt{flex:1;background:#fff!important;color:var(--navy)!important;border:2px solid var(--navy)!important}.vt.on{background:var(--navy)!important;color:#fff!important}
+.st:before{content:"";display:inline-block;width:16px;height:16px;border-radius:50%;background:currentColor;margin-right:8px;vertical-align:-2px}
+button,select,input,textarea{font:inherit}
+.btn{display:block;width:100%;border:0;border-radius:12px;padding:14px;color:#fff;background:var(--navy);font-weight:700;margin:10px 0;cursor:pointer}
+.btn.b{background:var(--blue)}.btn.r{background:var(--red)}.btn.o{background:var(--org)}.btn.k{background:#4d4d47}
+.btn.sm{display:inline-block;width:auto;padding:10px 14px;margin:0}
+select,input,textarea{width:100%;padding:11px;border:2px solid #111;border-radius:10px;margin:4px 0}
+input[readonly]{background:#d9d9d9;border:1px solid #777}
+label{font-size:13px;font-weight:700;color:#444}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.calc{display:grid;grid-template-columns:34px 1fr 1fr;gap:8px;align-items:center;margin:6px 0}
+.calc i{font:700 28px Arial;text-align:center}.calc span{border:2px solid #111;border-radius:6px;padding:9px;text-align:center;font-size:14px}
+table{width:100%;border-collapse:collapse;margin:10px 0}th{background:var(--navy);color:#fff;padding:10px;text-align:left;font-size:13px}
+td{padding:10px;border-bottom:1px solid #dde;font-size:14px}.ic{border:0;background:none;font-size:18px;cursor:pointer}
+#vr{display:none;position:fixed;left:0;right:0;bottom:0;background:#fff;text-align:center;padding:14px;z-index:5;border-top:1px solid #eee}
+#vr a{color:var(--navy);text-decoration:none;font-weight:600}
+.mod{position:fixed;inset:0;background:#555d;display:none;align-items:center;justify-content:center;z-index:9}.mod.on{display:flex}
+.mod>div{background:#fffffb;width:88%;max-width:400px;max-height:85vh;overflow:auto;padding:22px;border-radius:6px}
+.pal{border:1.5px solid #777;padding:10px;margin:8px 0;display:flex;justify-content:space-between;font-weight:700;color:#666;cursor:pointer}
+.top{display:flex;gap:8px;justify-content:space-between;align-items:center}
+.top .tag{background:#475569;color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 18px;border-radius:20px;display:none;z-index:99}
+</style>
+<style>.pk{font-size:12px;font-weight:800;margin-top:4px}.pk.ok{color:#00a862}.pk.ab{color:#d98a00}.adm td{font-size:13px}.spn{width:46px;height:46px;border:5px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}.mn{width:auto!important;padding:6px 10px;font-size:12px;border-radius:8px;border:1px solid #bbb;background:#f3f3f3;color:#111;cursor:pointer;font-weight:700}.mn.rd{background:#fde8e8;border-color:#e30a17}.mn.gr{background:#e3f6ec;border-color:#00a862}</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+.A h1{text-align:center;font-weight:400;font-size:20px;margin:10px 0}.A h2{font-size:17px;margin:10px 0}
+.A .btn{display:inline-block;width:auto;margin:0;padding:12px 16px}.A .btn.full{display:block;width:100%;margin:10px 0}
+.A .btn.w{background:#fff;color:var(--navy);border:2px solid var(--navy)}
+.A .bar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.A .tabs{display:flex;gap:6px;margin:10px 0}.A .tabs button{flex:1;padding:10px 4px;font-size:12px;border-radius:10px;border:2px solid var(--navy);background:#fff;color:var(--navy);font-weight:700;cursor:pointer}.A .tabs button.on{background:var(--navy);color:#fff}
+.A .chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}.A .chips button{border:1px solid #bbb;background:#f3f3f3;border-radius:16px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}.A .chips button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.A .fo{margin:14px 0;border:1px solid #dde;border-radius:10px;overflow:hidden}
+.A .foh{display:block;border-radius:0;padding:10px 12px;color:#fff}.A .foh b{font-size:14px}.A .foh small{display:block;font-size:12px;margin:2px 0 8px;color:#fff}
+.A .fr{padding:10px 12px;border-top:1px solid #eee}
+.A .fg{display:grid;grid-template-columns:1.1fr 1.5fr .6fr 1fr;gap:6px;align-items:center;font-size:13px}
+.A .pkb{font-weight:800;font-size:12px}.A .pkb.c{color:#00a862}.A .pkb.e{color:#d98a00}.A .pkb.n{color:#7b3fe4}.A .pkb.x{color:#666}
+.A .vs{font-weight:800;font-size:12px}.A .vs.CERRADO{color:#00a862}.A .vs.EN{color:#d98a00}.A .vs.PENDIENTE{color:#666}
+.A .sm{font-size:11px;color:#777;margin-top:3px}
+.A .pc{border:1.5px solid #999;border-radius:12px;padding:10px;margin:10px 0}.A .pc .l{display:grid;grid-template-columns:1fr 80px 34px;gap:6px;align-items:center;margin:4px 0;font-size:13px}
+.A .pc .l input{margin:0;padding:6px;text-align:center}
+.mod>div.A{max-width:640px;width:94%}
+.A #acargaP{display:none;border:1px solid #dde;border-radius:12px;padding:12px;margin:8px 0}
+</style>
+</head><body>
+
+<style>.CON_DIFERENCIAS{color:var(--red)}.SIN_REGISTRAR{color:var(--gry)}.VARIOS_HU,.SIN_HU_REAL{color:var(--red)}
+.tab{display:flex;gap:8px;margin:6px 0}.chip{display:inline-block;border-radius:14px;padding:4px 10px;margin:2px 4px 2px 0;font-size:12px;font-weight:700;background:#eef1f8;color:var(--navy)}.chip.r{background:#fde8e8;color:#b00}.chip.o{background:#fff3dc;color:#a86a00}.chip.g{background:#e3f6ec;color:#00794a}
+.pc{border:1.5px solid #999;border-radius:14px;padding:10px 12px;margin:10px 0}.pc.bad{border-color:var(--red)}.pc.warn{border-color:var(--org)}.pc .h{display:flex;justify-content:space-between;font-weight:800;font-size:14px}.pc small{color:#555;display:block;margin-top:3px;line-height:1.4}.pc .it{font-size:13px;margin-top:4px}
+#hu{text-transform:uppercase;font-weight:700;letter-spacing:.5px}.hurow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}</style>
+<style>
+/* cono, descripciones, filtro por día */
+.cn{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:800;color:#333;background:#f1f3f7;border-radius:12px;padding:2px 9px 2px 6px;vertical-align:middle}
+.cn i{display:inline-block;width:13px;height:13px;border-radius:50%;border:1.5px solid rgba(0,0,0,.35)}
+.top .tag .cn{margin-left:4px}
+.dsc{font-size:12px;color:#666;font-weight:400;line-height:1.3;margin-top:2px;white-space:normal;word-break:break-word}
+.dia{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0 10px;font-size:12px;font-weight:700;color:#444}
+.dia button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.dia input{width:auto;margin:0;padding:6px 8px;font-size:13px;border-width:1.5px;border-radius:8px}
+.dia button{width:auto;margin:0;padding:7px 12px;font-size:12px;border-radius:14px;border:1px solid #bbb;background:#f3f3f3;font-weight:700;cursor:pointer}
+#acT td:first-child{width:58%}
+#rchips{margin:4px 0}
+/* administrador: lista compacta */
+.A .fo{border:1px solid #dde;border-radius:12px;margin:12px 0;overflow:hidden;box-shadow:0 1px 4px rgba(15,33,80,.08)}
+.A .foh{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px}
+.A .foh .tt b{font-size:15px}.A .foh .tt small{display:block;font-size:11.5px;margin:2px 0 0;opacity:.92}
+.A .foh .ac{display:flex;gap:6px}.A .foh .mn{background:rgba(255,255,255,.96)}
+.A .fr{display:grid;grid-template-columns:1fr auto;gap:5px 10px;padding:10px 12px;border-top:1px solid #eee;align-items:center}
+.A .fr .a1{font-size:15px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.A .fr .can{font-size:12px;font-weight:600;color:#555}
+.A .fr .a2{grid-column:1/-1;font-size:12px;color:#666;display:flex;gap:4px 12px;flex-wrap:wrap;align-items:center}
+.A .fr .a3{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
+.A .est{font-weight:800;font-size:11px;border-radius:12px;padding:3px 10px;color:#fff;background:#8a8f98;white-space:nowrap}
+.A .est.ep{background:#e0a100}.A .est.ce{background:#00a862}
+.mb{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#e8f4f1;border:1px solid #a6d4cb;border-radius:10px;padding:7px 8px 7px 12px;margin:6px 0}.mb span{font-size:12px;font-weight:700;color:#0b4f47;line-height:1.25}.mb button{border:0;border-radius:999px;background:#0f766e;color:#fff;font-weight:800;font-size:12.5px;padding:9px 14px;cursor:pointer;white-space:nowrap}.mb.ok{background:#eef8f0;border-color:#b9dfc3}.mb.ok span{color:#0a6b3f}
+.pl{font-size:12px;font-weight:700;border-radius:8px;padding:5px 9px;margin:6px 0}.pl.ok{background:#eef1f8;color:var(--navy)}.pl.bad{background:#fde8e8;color:#b00}
+.md{font-size:12px;font-weight:700;margin-top:6px}.md.ok{color:#00794a}
+.A .md2{grid-column:1/-1;font-size:12px;border-radius:8px;padding:6px 9px;display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap}
+.A .md2.ok{background:#e8f6ee;color:#0a6b3f}.A .md2.warn{background:#fff3dc;color:#8a5a00}.A .md2.bad{background:#fde8e8;color:#a30f1b;border:1px solid #f1b8bd}
+.A .al{width:100%;margin:4px 0 8px;padding:9px;border-radius:10px;border:1.5px solid #e30a17;background:#fde8e8;color:#a30f1b;font-weight:800;font-size:13px;cursor:pointer}.A .al.on{background:#e30a17;color:#fff}
+.A .lim{display:inline-block;margin-top:5px;background:rgba(255,255,255,.95);color:#222;border-radius:10px;padding:2px 9px;font-size:11.5px;font-weight:700;cursor:pointer}.A .lim.bad{background:#e30a17;color:#fff}
+.A .pc .l{grid-template-columns:1fr 72px 34px}
+.A .ad{display:grid;grid-template-columns:1fr 76px auto;gap:6px;margin:8px 0;align-items:center}
+.A .ad input{margin:0;padding:8px;font-size:14px}
+.A .ad .mn{padding:9px 10px}
+.A .fb{padding:6px 12px 8px;text-align:right;border-top:1px solid #eee}.A .fb a{font-size:11px;color:#b00;text-decoration:none}
+/* HU grande + número de paleta al costado (operario y administrador) */
+.huB{font-size:17px!important;font-weight:800!important;text-transform:uppercase;letter-spacing:.4px;padding:8px 10px!important;margin:3px 0!important}
+.huB.ro{border:2px solid #111;border-radius:10px;padding:8px 10px;margin:3px 0;width:100%;font-size:17px}
+.pn{background:#4d4d47;color:#fff;border-radius:10px;padding:3px 10px;text-align:center;line-height:1.05;margin-bottom:3px;min-width:54px}
+.pn small{display:block;font-size:9px;letter-spacing:1px;color:#fff!important;margin:0!important}.pn b{font-size:18px}
+.hr{font-size:12px;border-radius:8px;padding:6px 9px;margin:6px 0;line-height:1.4}.hr:empty{display:none}
+.hr.ok{background:#e8f6ee;color:#0a6b3f}.hr.bad{background:#fdeaea;color:#a30f1b;border:1px solid #f1b8bd}.hr.ld{color:#777;background:#f4f4f4}
+#abus{font-size:14px;padding:8px 12px;border-width:1.5px}
+.ph{display:flex;gap:10px;align-items:flex-end}
+.acc{white-space:nowrap;text-align:right}.acc .ic{display:inline-block;padding:4px 6px}
+.pe .l{display:grid;grid-template-columns:1fr 62px 34px;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #eee}.pe .ad{display:grid;grid-template-columns:1fr 64px auto;gap:6px;margin-top:8px}.pe input,.pe select{padding:8px!important;margin:0!important;font-size:14px!important;min-width:0}.pe .qi{width:100%!important}.pe .mn{margin:0!important;padding:9px 10px!important}.ced{display:flex;gap:8px;align-items:center;margin:-2px 0 8px;font-size:12px;color:#666;font-weight:600}.ced .mn{margin:0!important;padding:8px 10px!important}.qi{width:64px!important;padding:6px!important;margin:0!important;text-align:center;font-weight:700}
+</style>
+
+<!-- LOGIN -->
+<div id="login" class="s on"><h1 style="font-size:28px;letter-spacing:4px;margin-top:50px;font-family:Arial;font-weight:800">INVENTARIO</h1>
+<h1 style="margin-top:-8px">CANALES</h1><label>USUARIO</label>
+<select id="usr"><option value="">Seleccione su nombre</option></select>
+<button class="btn" onclick="ingresar()">INGRESAR</button>
+<button class="btn" style="background:#fff;color:var(--navy);border:2px solid var(--navy);margin-top:34px" onclick="AD.ir()">🔒 ACCESO ADMINISTRADOR</button></div>
+
+<!-- LISTA FO -->
+<div id="lista" class="s"><div class="logo" id="logo">ceva<b>▲</b><small>LOGISTICS</small></div>
+<h1>FASES <small id="quien" style="color:#888"></small></h1>
+<div style="display:flex;gap:8px;margin:6px 0"><button class="btn sm" style="flex:1;font-size:13px" onclick="toast('Actualizando…');cargarFOs(true)">ACTUALIZAR</button><button class="btn sm k" style="flex:1;font-size:13px" onclick="show('login')">VOLVER A USUARIOS</button></div>
+<div style="display:flex;gap:8px;margin:6px 0"><button class="btn sm vt on" id="fN" style="flex:1;padding:10px 4px;font-size:12px" onclick="S.fil='N';filtro()">PENDIENTES</button><button class="btn sm vt" id="fP" style="flex:1;padding:10px 4px;font-size:12px" onclick="S.fil='P';filtro()">EN PROCESO</button><button class="btn sm vt" id="fC" style="flex:1;padding:10px 4px;font-size:12px" onclick="S.fil='C';filtro()">CERRADAS</button></div>
+<div id="diaL" class="dia"><span class="lb">📅 Día:</span><input type="date" onchange="setDia(this.value,'L')"><button class="bh" onclick="setDia(hoyStr(),'L')">HOY</button><button class="ba" onclick="setDia(ayerStr(),'L')">AYER</button><button class="bt" onclick="setDia('','L')">TODAS</button></div>
+<div id="fos"></div></div>
+
+<!-- VALIDAR -->
+<div id="val" class="s">
+ <div class="top"><span class="tag" id="canal"></span><button class="btn r sm" id="fa" onclick="finalizarAud()">FINALIZAR AUDITORIA</button></div>
+ <div id="fofase" style="margin:10px 0 0;font-size:14px;font-weight:700;color:var(--navy)"></div><div id="palLim"></div>
+ <div class="top" style="margin:14px 0"><span class="btn k sm" id="palT">PALETA 1</span><button class="btn r sm" id="cb" style="display:none" onclick="verReg()">CANCELAR</button>
+  <button class="btn sm" id="bor" style="background:#fff;color:#111;border:1px solid #ccc" onclick="limpiar(1)">BORRAR</button>
+  <button class="btn o sm" id="mn" onclick="menu()">MENU</button></div>
+ <div class="hurow"><div><label>1° HU DE LA PALETA (escanee la etiqueta)</label><input id="hu" placeholder="Escanee el HU" autocomplete="off" autocapitalize="characters" enterkeyhint="next"></div>
+  <button class="btn o sm" style="margin-bottom:4px" onclick="huSN()">SN</button></div>
+ <small style="color:#888">Sin etiqueta o ilegible: pulse SN. El sistema le asigna el HU real por los códigos y cantidades.</small>
+ <div class="row" style="margin-top:8px"><div><label>SKU / EAN</label><input id="sku" placeholder="Escanee SKU o EAN" autocomplete="off" inputmode="numeric" enterkeyhint="next"></div>
+  <div><label>UMA</label><input id="uma" readonly></div></div>
+ <label>DESCRIPCIÓN:</label><input id="desc" readonly>
+ <label style="display:block;margin-top:10px">CANTIDAD (bultos)</label><div style="display:flex;gap:8px;align-items:center"><input id="tot" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" placeholder="Cantidad" oninput="this.value=this.value.replace(/\D/g,'')" style="flex:1;width:auto;min-width:0;font-size:22px;font-weight:700;text-align:center"><button class="btn" id="add" onclick="agregar()" style="width:auto;margin:4px 0;padding:16px 14px;white-space:nowrap">AGREGAR CÓDIGO</button></div>
+ <table><thead><tr><th>Código</th><th>Desc.</th><th>Cant</th><th>Acción</th></tr></thead><tbody id="items"></tbody></table>
+ <button class="btn" id="fp" onclick="finPaleta()">FINALIZAR PALETA</button>
+ <p id="vm" style="text-align:center"><a href="#" onclick="menu();return false" style="color:var(--navy)">🏠 Volver al menú</a></p></div>
+
+<!-- REGISTROS -->
+<div id="acum" class="s" style="padding-bottom:80px"><h1>REGISTROS</h1>
+  <div id="rh" style="text-align:center;font-weight:700;margin-bottom:6px"></div>
+ <div style="display:flex;gap:8px;margin:4px 0 8px"><button class="btn sm vt on" id="vF" style="padding:10px 4px;font-size:13px" onclick="setVista('fase')">ESTA FASE</button><button class="btn sm vt" id="vO" style="padding:10px 4px;font-size:13px" onclick="setVista('fo')">TOTAL FO</button><button class="btn sm vt" id="vP" style="padding:10px 4px;font-size:13px" onclick="setVista('pal')">PALETAS</button></div>
+ <p id="nota" style="text-align:center;font-size:12px;color:#888;margin:-8px 0 6px"></p>
+ <div id="rchips"></div>
+ <table id="acT"><thead><tr><th>CÓDIGO</th><th>BULTOS</th><th>STATUS</th></tr></thead><tbody id="ac"></tbody></table>
+ <div id="acp" style="display:none"></div></div>
+
+<!-- CRUCE HU -->
+<div id="cruce" class="s" style="padding-bottom:80px"><h1>CRUCE POR HU Y PALETAS</h1>
+ <div id="crt" style="text-align:center;font-weight:700;margin-bottom:6px"></div>
+ <div class="tab"><button class="btn sm vt on" id="tP" onclick="S.ct='p';pintarCruce()">PALETAS</button><button class="btn sm vt" id="tH" onclick="S.ct='h';pintarCruce()">HU vs SISTEMA</button></div>
+ <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="solo" style="width:auto" checked onchange="pintarCruce()"> Mostrar solo lo que tiene problema</label>
+ <div id="chu"></div>
+ <button class="btn" onclick="verReg()">VOLVER A REGISTROS</button></div>
+<div id="vr"><a href="#" onclick="menu();return false">🏠 Volver al menú</a></div>
+
+<!-- ADMINISTRADOR -->
+
+<div id="alogin" class="s A" style="max-width:420px">
+ <h1 style="font-size:28px;letter-spacing:4px;margin-top:50px;font-weight:800">ADMINISTRADOR</h1>
+ <label>USUARIO</label><input type="text" id="ausr" autocomplete="username" autocapitalize="characters">
+ <label>CONTRASEÑA</label><input type="password" id="apw" autocomplete="current-password">
+ <button class="btn full" onclick="AD.entrar()">INGRESAR</button>
+ <p style="text-align:center"><a href="#" onclick="show('login');return false" style="color:#888;font-size:13px;text-decoration:none">← Volver a operarios</a></p>
+</div>
+
+<div id="apanel" class="s A" style="max-width:760px">
+ <h1>ADMINISTRADOR</h1>
+ <div class="bar">
+  <button class="btn b" onclick="AD.cargar()">🔄 ACTUALIZAR</button>
+  <button class="btn w" onclick="AD.togCarga()">📄 CARGAR DOCUMENTO</button>
+  <button class="btn k" onclick="AD.salir()">SALIR</button>
+ </div>
+
+ <div id="acargaP">
+  <h2>Cargar documento</h2>
+  <select id="actipo">
+   <option value="PICKING">PICKING (reemplaza solo las fases del archivo)</option>
+   <option value="STOCK">STOCK ENTREGAS (reemplaza toda la hoja)</option>
+   <option value="MONITOR">MONITOR (reemplaza toda la hoja)</option>
+   <option value="DOCUMENTO">DOCUMENTO (reemplaza toda la hoja)</option>
+  </select>
+  <input type="file" id="acfile" accept=".xlsx,.xls,.csv,.txt" style="margin:8px 0;width:100%">
+  <textarea id="actxt" rows="4" placeholder="…o pegue aquí las filas copiadas de Excel/SAP (con la fila de encabezados)"></textarea>
+  <label id="acwrap" style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:8px 0"><input type="checkbox" id="acsobre" style="width:auto;margin-top:3px"><span>Sobrescribir también las fases que ya están CONFIRMADAS <small style="color:#666">(déjelo desmarcado salvo que SAP haya corregido datos de una fase confirmada)</small></span></label>
+  <button class="btn full" onclick="AD.subir()">CARGAR</button>
+ </div>
+
+ <div id="amod"></div>
+ <div class="tabs">
+  <button id="atC" onclick="AD.setTab('C')">VALIDADAS</button>
+  <button id="atP" onclick="AD.setTab('P')">EN PROCESO</button>
+  <button id="atN" onclick="AD.setTab('N')">PENDIENTES</button>
+ </div>
+ <div class="chips">
+  <button id="apT" onclick="AD.setPk('T')">TODOS</button>
+  <button id="apS" onclick="AD.setPk('S')">SOLO ENTREGA</button>
+  <button id="apE" onclick="AD.setPk('E')">PICKING INCOMPLETO</button>
+  <button id="apC" onclick="AD.setPk('C')">PICKING COMPLETO</button>
+ </div>
+ <div id="diaA" class="dia"><span class="lb">📅 Día:</span><input type="date" onchange="setDia(this.value,'A')"><button class="bh" onclick="setDia(hoyStr(),'A')">HOY</button><button class="ba" onclick="setDia(ayerStr(),'A')">AYER</button><button class="bt" onclick="setDia('','A')">TODAS</button></div>
+ <input id="abus" type="search" placeholder="🔎 Buscar FO, fase, canal, cono o validador…" oninput="AD.pintar()" style="margin:2px 0 8px">
+ <div id="alista"></div>
+</div>
+
+
+<div id="m" class="mod"><div id="mb"></div></div><div id="toast"></div>
+<div id="busy" style="display:none;position:fixed;inset:0;background:rgba(15,33,80,.7);z-index:99;align-items:center;justify-content:center;flex-direction:column;color:#fff;font-weight:700;text-align:center;padding:24px"><div class="spn"></div><div id="busyt" style="margin-top:16px;font-size:16px"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+let _b=0,_bt=null;
+const BM={guardarPaleta:'Guardando paleta…',finalizar:'Cerrando validación…',getCruceHU:'Cruzando por HU y paletas…<br><small>Puede tardar unos segundos.</small>',iniciar:'Iniciando…',reabrirFase:'Reabriendo la fase…',finModulado:'Registrando fin del modulado…'};
+function busy(f){if(!BM[f])return false;_b++;if(_b===1)_bt=setTimeout(()=>{$('busyt').innerHTML=BM[f];$('busy').style.display='flex'},300);return true}
+function unbusy(){_b=Math.max(0,_b-1);if(!_b){clearTimeout(_bt);$('busy').style.display='none'}}
+const g=(f,...a)=>{const b=busy(f);return new Promise((ok,ko)=>google.script.run.withSuccessHandler(v=>{if(b)unbusy();ok(v)}).withFailureHandler(e=>{if(b)unbusy();alert(e.message);ko(e)})[f](...a))};
+const gq=(f,...a)=>{const b=busy(f);return new Promise(ok=>google.script.run.withSuccessHandler(v=>{if(b)unbusy();ok(v)}).withFailureHandler(()=>{if(b)unbusy();ok(null)})[f](...a))};
+const LOGO=''; /* pega aquí la URL/base64 de tu logo CEVA */
+if(LOGO)$('logo').innerHTML='<img src="'+LOGO+'" style="height:70px">';
+const S={dias:{C:hoyStr(),P:'',N:''},solo:false,user:'',fos:[],cur:null,pal:1,items:[],edit:null,cod:null,lines:[],hu:'',fil:'N',cache:{},mara:null,vista:'fase',ct:'p',cruce:null};
+const COMENT=['Diferencias comentadas por código','Viaje conforme','Faltante de mercadería','Sobrante de mercadería','Producto dañado','Canal mal ubicado','Sin novedad'];
+function show(id){document.querySelectorAll('.s').forEach(e=>e.classList.toggle('on',e.id===id));$('vr').style.display=(id==='acum'||id==='cruce')?'block':'none';scrollTo(0,0)}
+function toast(t,ms){const e=$('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',ms||2400)}
+function modal(h){$('mb').className='';$('mb').innerHTML=h;$('m').classList.add('on')}
+function cerrar(){$('m').classList.remove('on')}
+$('m').onclick=e=>{if(e.target.id==='m')cerrar()};
+const nm=v=>String(v).trim().replace(/\.0+$/,'').replace(/^S/i,'');
+/* día (hora de Lima) y cono */
+function hoyStr(){return new Date().toLocaleDateString('en-CA',{timeZone:'America/Lima'})}
+function ayerStr(){return new Date(Date.parse(hoyStr()+'T12:00:00Z')-864e5).toISOString().slice(0,10)}
+const CONOL=['VERDE','AMARILLO','ROJO','AZUL','NARANJA','NEGRO','BLANCO'];
+const CONOC={VERDE:'#00b050',AMARILLO:'#ffd400',ROJO:'#e30a17',AZUL:'#0a5cc9',NARANJA:'#ff8a00',NEGRO:'#222',BLANCO:'#fff',MORADO:'#7b3fe4',LILA:'#b388ff',ROSADO:'#f48fb1',ROSA:'#f48fb1',CELESTE:'#4fc3f7',GRIS:'#9e9e9e',MARRON:'#795548',CAFE:'#795548'};
+function conoH(c){c=String(c||'').trim();if(!c)return'';const k=c.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');return `<span class="cn"><i style="background:${CONOC[k]||'#ddd'}"></i>${esc(c)}</span>`}
+const canalH=()=>esc(S.cur.sis||'—')+' | '+esc(S.cur.fis||'—')+' '+conoH(S.cur.cono);
+/* filtro por día, uno por pestaña: cerradas → día de cierre (por defecto HOY) · en proceso → día de inicio · pendientes → día en que apareció */
+const DIAL={C:'Día de cierre',P:'Día de inicio',N:'Día en que apareció'};
+const kEst=f=>f.est==='CERRADO'?'C':f.est==='EN PROCESO'?'P':'N';
+const fdia=f=>({C:f.dia,P:f.diaIni,N:f.diaAlta})[kEst(f)];
+const visDia=f=>{const d=S.dias[kEst(f)];return !d||fdia(f)===d};
+function barDia(w){const k=w==='L'?S.fil:AD.tab(),v=S.dias[k]||'',b=$(w==='L'?'diaL':'diaA');if(!b)return;
+ b.querySelector('.lb').textContent='📅 '+DIAL[k]+':';b.querySelector('input').value=v;
+ b.querySelector('.bh').classList.toggle('on',v===hoyStr());b.querySelector('.ba').classList.toggle('on',v===ayerStr());b.querySelector('.bt').classList.toggle('on',v==='')}
+function setDia(v,w){S.dias[w==='L'?S.fil:AD.tab()]=v||'';barDia(w);if(w==='L')renderFOs();else AD.pintar()}
+const kc=()=>S.cur.fo+'|'+S.cur.fase;
+function invalidar(fo,keep){Object.keys(S.cache).forEach(k=>{if(k.indexOf(fo+'|')===0&&k!==keep)delete S.cache[k]})}
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+gq('getMara').then(d=>{if(!d)return;S.mara=new Map();d.forEach(r=>{const o={codigo:r[0],desc:r[1],uma:r[3],cama:r[4]};S.mara.set(nm(r[0]),o);if(r[2])S.mara.set(nm(r[2]),o)})});
+g('getValidadores').then(v=>v.forEach(n=>$('usr').add(new Option(n,n))));
+function ingresar(){if(!$('usr').value)return toast('Seleccione su nombre');S.user=$('usr').value;$('quien').textContent='· '+S.user;barDia('L');cargarFOs();show('lista')}
+
+/* ===== LISTA DE FASES ===== */
+const FOC=['#0f2150','#e30a17','#00a862','#d98a00','#7b3fe4','#0a84c6','#c2185b','#5d6d7e'];
+const PKT={'CONFIRMADA':['ok','✅ PICKING CONFIRMADO (se cruza por HU y paletas)'],'EN CURSO':['ab','⏳ PICKING EN CURSO'],'SIN PICKING':['ab','📋 SOLO ENTREGAS · se compara con la programación'],'FUERA DE HOJAS':['ab','📁 Ya iniciada · no está en DINAMICA DRIVE ni tiene picking cargado']};
+function cardFase(f,i){const p=PKT[f.pk]||['ab',f.pk];
+ return `<div class="card" onclick="abrir(${i})"><div class="t"><span>${f.sinFase?'SIN FASE AÚN':'FASE: '+f.fase}</span><span class="st ${f.est}">${f.est}</span></div>
+ <div class="g">SIST: ${esc(f.sis||'—')} | ${esc(f.fis||'—')} ${conoH(f.cono)}</div><div><b>VALIDADOR</b>: <span class="g">${f.val||'Sin asignar'}</span></div>${f.ini?'<div class="g" style="font-size:12px">Inicio: '+f.ini+(f.fin?' · Fin: '+f.fin:'')+'</div>':''}
+ ${f.pal?`<div style="font-size:13px;font-weight:700;margin-top:4px">📦 ${f.pal} paleta${f.pal===1?'':'s'} · ${f.bul} bulto${f.bul===1?'':'s'} registrados</div>`:''}
+ <div class="pk ${p[0]}">${p[1]}${f.pk==='EN CURSO'?' · '+f.ab+' tareas abiertas':''}</div></div>`}
+/* paletas de la FO vs límite que fija el asistente de despacho */
+const MODC='#0f766e';
+function modFoH(fo){const F=S.fos.filter(f=>f.fo===fo),C=F.filter(f=>f.est==='CERRADO');if(!C.length||F.some(f=>f.est==='EN PROCESO'))return'';
+ if(!C.some(f=>!f.finMod)){const f=C[0];return `<div class="mb ok"><span>✅ Modulado de la FO terminado${f.tMod!==''?' · '+f.tMod+' min':''}</span></div>`}
+ return `<div class="mb"><span>🚚 ¿Ya acomodó las paletas de la FO?</span><button onclick="finMod('${fo}')">FIN DEL MODULADO</button></div>`}
+const limFO=fo=>{const f=S.fos.find(x=>x.fo===fo&&x.lim);return f?f.lim:0};
+function palFoH(fo,tot){const lim=limFO(fo);if(!lim)return'';return `<div class="pl ${tot>lim?'bad':'ok'}">📦 Paletas de la FO: <b>${tot}</b> / límite ${lim}${tot>lim?' · ⚠ reducir '+(tot-lim):''}</div>`}
+function palLimH(){const c=S.cur,d=S.cache[kc()];let tot=S.fos.filter(f=>f.fo===c.fo&&String(f.fase)!==String(c.fase)).reduce((t,f)=>t+(f.pal||0),0);
+ tot+=d?new Set(d.lines.filter(l=>l.fase===String(c.fase)).map(l=>l.pal)).size:(c.pal||0);return palFoH(c.fo,tot)}
+async function finMod(fo){const f=S.fos.find(x=>x.fo===fo&&x.est==='CERRADO');if(!f)return;if(!confirm('¿Terminó de modular (acomodar) todas las paletas de la FO '+fo+'?\nSe registra la hora de ahora.'))return;
+ const r=await g('finModulado',f.fase,S.user);if(!r.ok)return alert(r.msg);toast('Fin del modulado registrado ✔');cargarFOs(true)}
+function tsL(s){const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(s||'');return m?Date.UTC(+m[3],+m[2]-1,+m[1],+m[4],+m[5],+(m[6]||0))+5*36e5:0}
+const vst=f=>f.est==='CERRADO'?'C':f.est==='EN PROCESO'?'P':'N';
+function renderFOs(){
+ const cn={N:0,P:0,C:0};S.fos.filter(visDia).forEach(f=>cn[vst(f)]++);$('fN').textContent='PENDIENTES ('+cn.N+')';$('fP').textContent='EN PROCESO ('+cn.P+')';$('fC').textContent='CERRADAS ('+cn.C+')';
+ const fos=[...new Set(S.fos.map(f=>f.fo))].sort(),col={};fos.forEach((f,i)=>col[f]=FOC[i%FOC.length]);let out='';
+ fos.forEach(fo=>{const L=S.fos.map((f,i)=>({f,i})).filter(x=>x.f.fo===fo&&vst(x.f)===S.fil&&visDia(x.f)).sort((a,b)=>String(a.f.fase).localeCompare(String(b.f.fase)));if(!L.length)return;
+  const c=L.filter(x=>x.f.pk==='CONFIRMADA').length;
+  out+=`<div class="fog" style="border-left:6px solid ${col[fo]}"><div class="foh" style="background:${col[fo]}"><span style="font-size:14px;font-weight:800">FO: ${fo||'— SIN FO —'}</span><span>${L.length} fase${L.length>1?'s':''} · ${c}/${L.length} con picking confirmado</span></div>${palFoH(fo,S.fos.filter(f=>f.fo===fo).reduce((t,f)=>t+(f.pal||0),0))}${S.fil==='C'?modFoH(fo):''}${L.map(x=>cardFase(x.f,x.i)).join('')}</div>`});
+ $('fos').innerHTML=out||'<p style="text-align:center">No hay fases para mostrar</p>'}
+function filtro(){barDia('L');$('fN').classList.toggle('on',S.fil==='N');$('fP').classList.toggle('on',S.fil==='P');$('fC').classList.toggle('on',S.fil==='C');renderFOs()}
+async function cargarFOs(quiet){
+ if(!S.fos.length)$('fos').innerHTML='<p style="text-align:center;color:#888">Leyendo las hojas…</p>';
+ const r=await gq('getFOs');
+ if(!r){if(!S.fos.length)$('fos').innerHTML='<p style="text-align:center;color:#c00">No se pudo leer la hoja. Pulse ACTUALIZAR.</p>';return}
+ S.fos=r;if($('lista').classList.contains('on'))renderFOs()}
+function abrir(i){S.cur=S.fos[i];if(S.cur.fo){const k0=kc();gq('getAcumulado',S.cur.fase,S.cur.fo).then(d=>{if(d)S.cache[k0]=d})}
+ const c=S.cur.est==='CERRADO';
+ modal(`<h1>¿Qué desea hacer?</h1><button class="btn" ${c?'disabled style="opacity:.4"':''} onclick="validar()">VALIDAR</button>
+ <button class="btn" ${S.cur.fo?'':'disabled style="opacity:.4"'} onclick="verReg()">REGISTROS</button>
+ <button class="btn b" ${c?'':'disabled style="opacity:.4"'} onclick="coment()">COMENTARIO</button>${c?'':'<p style="text-align:center;font-size:12px;color:#888;margin:0">El comentario se habilita al cerrar la validación</p>'}`)}
+function menu(){
+ if(S.items.length&&!S.edit&&!confirm('Hay códigos sin finalizar en esta paleta. Si sale se perderán. ¿Salir al menú?'))return;
+ cerrar();S.items=[];S.edit=null;S.hu='';show('lista');renderFOs();cargarFOs(true)}
+async function reabrir(){cerrar();const r=await g('reabrirFase',S.cur.fase,S.user);if(!r.ok)return alert(r.msg);toast('Fase reabierta');cargarFOs(true)}
+
+/* ===== VALIDAR (HU primero, luego los códigos de esa paleta) ===== */
+function validar(){cerrar();const c=S.cur;
+ if(!c.fo||!c.sis||!c.fis)return modal(`<h1>Datos de la fase</h1>${c.fo?'':'<label>FO</label><input id="qfo" inputmode="numeric" placeholder="1000170250">'}<label>Canal sistema</label><input id="qsis" value="${esc(c.sis)}" placeholder="CNL-OUT-70"><label>Canal físico</label><input id="qfis" value="${esc(c.fis)}" placeholder="1 - 2"><label>Color de cono</label><select id="qcono"><option value="">— sin cono —</option>${[...new Set([...CONOL,c.cono].filter(Boolean))].map(x=>`<option ${x===c.cono?'selected':''}>${esc(x)}</option>`).join('')}</select><button class="btn" onclick="iniciarOk()">INICIAR</button><button class="btn b" onclick="cerrar()">CANCELAR</button>`);
+ arrancar()}
+function iniciarOk(){const fo=$('qfo')?$('qfo').value.trim():S.cur.fo;if(!/^\d{6,}$/.test(fo))return toast('Ingrese una FO válida');
+ S.cur.fo=fo;S.cur.sis=$('qsis').value.trim();S.cur.fis=$('qfis').value.trim();S.cur.cono=$('qcono').value;cerrar();arrancar()}
+async function arrancar(){
+ const r=await g('iniciar',0,S.cur.fase,S.user,S.cur.fo,S.cur.sis,S.cur.fis,S.cur.cono||'');if(!r.ok)return alert(r.msg);
+ S.cur.est='EN PROCESO';S.cur.val=S.user;S.pal=r.pal;S.items=[];S.edit=null;S.hu='';
+ gq('getAcumulado',S.cur.fase,S.cur.fo).then(d=>{if(d)S.cache[kc()]=d});
+ $('canal').innerHTML=canalH();pintar();limpiar();show('val');$('hu').focus()}
+function pintar(){
+ $('fofase').textContent='FO: '+S.cur.fo+'  ·  FASE: '+(S.cur.sinFase?'SIN FASE':S.cur.fase);$('palLim').innerHTML=palLimH();
+ ['fa','bor','mn','vm'].forEach(i=>$(i).style.display=S.edit?'none':'');$('cb').style.display=S.edit?'inline-block':'none';
+ $('palT').textContent='PALETA '+(S.edit||S.pal);$('fp').textContent=S.edit?'GUARDAR CAMBIOS':'FINALIZAR PALETA';$('hu').value=S.hu;
+ $('items').innerHTML=S.items.map((x,i)=>`<tr><td><b>${x.codigo}</b></td><td style="font-size:12px">${esc(x.desc)}</td><td>${S.edit?`<input class="qi" type="text" inputmode="numeric" value="${x.cant}" oninput="this.value=this.value.replace(/\D/g,'');S.items[${i}].cant=+this.value||0">`:`<b>${x.cant}</b>`}</td>
+ <td class="acc">${S.edit?'':`<button class="ic" onclick="editL(${i})">✏️</button>`}<button class="ic" onclick="delL(${i})">🗑️</button></td></tr>`).join('')}
+function limpiar(todo){S.cod=null;['sku','uma','desc','tot'].forEach(i=>$(i).value='');if(todo===1&&!S.edit){S.hu='';$('hu').value='';$('hu').focus()}}
+/* HU */
+const huN=v=>{v=String(v||'').trim().toUpperCase();if(!v)return'';return/^S\s*[\/.-]?\s*N$/.test(v)?'SN':v};
+function huDup(h){if(h==='SN')return false;const d=S.cache[kc()];if(!d)return false;const mine=S.edit||S.pal;return d.lines.some(l=>l.hu&&huN(l.hu).replace(/^HUD/,'')===h.replace(/^HUD/,'')&&!(l.fase===S.cur.fase&&l.pal===mine))}
+function setHU(){const h=huN($('hu').value);$('hu').value=h;if(h&&h!==S.hu&&huDup(h)){toast('⚠️ Ese HU ya está en otra paleta de esta FO (se permite: puede ser la misma tarea en 2 paletas)');if(navigator.vibrate)navigator.vibrate(200)}S.hu=h;return h}
+function huSN(){$('hu').value='SN';setHU();$('sku').focus()}
+$('hu').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();if(setHU())$('sku').focus();else toast('Escanee el HU o pulse SN')}});
+$('hu').addEventListener('change',setHU);
+/* SKU */
+let skuBusy=false,skuT=null;
+async function buscarSku(enter){
+ clearTimeout(skuT);const v=$('sku').value.trim();if(!v||skuBusy)return;
+ if(S.cod&&$('desc').value&&nm(v)===nm(S.cod.codigo)){if(enter)$('tot').focus();return}
+ skuBusy=true;const r=S.mara?(S.mara.get(nm(v))||null):await gq('buscarCodigo',v);skuBusy=false;
+ if(!r){toast('Código no encontrado en MARA');$('sku').select();return}
+ S.cod=r;$('sku').value=r.codigo;$('uma').value=r.uma;$('desc').value=r.desc;$('tot').focus()}
+$('sku').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab'||e.keyCode===13){e.preventDefault();buscarSku(true)}});
+$('sku').addEventListener('change',()=>buscarSku(false));
+$('sku').addEventListener('input',()=>{S.cod=null;$('desc').value='';$('uma').value='';clearTimeout(skuT);
+ const v=nm($('sku').value);if(v.length<5||!S.mara)return;
+ skuT=setTimeout(()=>{if(!S.mara.has(v))return;for(const k of S.mara.keys())if(k.length>v.length&&k.startsWith(v))return;buscarSku(false)},350)});
+$('tot').addEventListener('keydown',e=>{if(e.key==='Enter'||e.keyCode===13){e.preventDefault();agregar()}});
+function agregar(){
+ if(!setHU()){toast('Primero escanee el HU de la paleta (o SN)');$('hu').focus();return}
+ if(!S.cod)return toast('Escanee un código');const t=Math.round(+$('tot').value);if(!(t>0))return toast('Ingrese la cantidad');
+ const dc=S.cache[kc()];
+ if(dc){const enFO=dc.vo.some(a=>a.en&&a.codigo===S.cod.codigo),enFase=dc.vf.some(a=>a.en&&!a.otra&&a.codigo===S.cod.codigo);
+  if(!enFO){toast('⚠️ Ese código NO pertenece a esta FO (se registra igual)');if(navigator.vibrate)navigator.vibrate(200)}
+  else if(!enFase)toast('↪ Ese código es de OTRA fase de la FO (se registra igual)')}
+ S.items.push({codigo:S.cod.codigo,desc:S.cod.desc,cant:t});pintar();limpiar();$('sku').focus()}
+function delL(i){if(confirm('¿Eliminar línea?')){S.items.splice(i,1);pintar()}}
+function editL(i){const n=prompt('Nueva cantidad:',S.items[i].cant);if(n!==null&&+n>0){S.items[i].cant=+n;pintar()}}
+async function finPaleta(){
+ if(!S.items.length&&!S.edit)return toast('Agregue al menos un código');
+ if(!setHU())return toast('Falta el HU de la paleta (o SN)');
+ if(S.items.some(x=>!(x.cant>0)))return toast('Todas las cantidades deben ser mayores que 0');
+ const f={fase:S.cur.fase,fo:S.cur.fo,sis:S.cur.sis,fis:S.cur.fis},items=S.items.slice(),hu=S.hu;
+ if(S.edit){const d=await g('guardarPaleta',f,S.edit,items,hu);if(d){S.cache[kc()]=d;invalidar(f.fo,kc())}toast('Cambios guardados');S.edit=null;return verReg()}
+ const n=S.pal;S.pal++;S.items=[];S.hu='';pintar();limpiar();$('hu').focus();toast('Guardando paleta '+n+'...');
+ return new Promise(ok=>google.script.run.withSuccessHandler(d=>{if(d){S.cache[kc()]=d;invalidar(f.fo,kc());$('palLim').innerHTML=palLimH()}toast('Paleta '+n+' guardada ✔');ok()})
+  .withFailureHandler(e=>{S.items=items;S.hu=hu;S.pal=n;pintar();alert('No se guardó la paleta '+n+' ('+e.message+'). Pulse FINALIZAR PALETA para reintentar.');ok()})
+  .guardarPaleta(f,n,items,hu))}
+
+/* ===== REGISTROS (cantidades) ===== */
+function setVista(v){S.vista=v;const d=S.cache[kc()];if(d)pintarReg(d)}
+/* PALETAS: se ve en qué paleta está cada código y se corrige ahí mismo (mientras la fase no esté cerrada) */
+function peInit(d){const fa=S.cur.fase,P={};
+ d.lines.filter(l=>l.fase===fa).forEach(l=>{const p=P[l.pal]=P[l.pal]||{hu:l.hu||'SN',items:[]},x=p.items.find(z=>z.codigo===l.codigo);if(x)x.cant+=l.cant;else p.items.push({codigo:l.codigo,desc:l.desc,cant:l.cant})});
+ Object.values(P).forEach(p=>{p.huOrig=p.hu;p.orig={};p.items.forEach(x=>p.orig[x.codigo]=x.cant)});S.pe=P;S.peD=d}
+function peCambio(k){const p=S.pe[k],o=p.orig,n={};p.items.forEach(x=>n[x.codigo]=x.cant);
+ return Object.keys(o).some(c=>n[c]!==o[c])||Object.keys(n).some(c=>!(c in o))}
+function palCards(d){if(S.peD!==d||!S.pe)peInit(d);const ed=S.cur.est!=='CERRADO',P=S.pe,ks=Object.keys(P).map(Number).sort((a,b)=>a-b);
+ return ks.map(k=>{const p=P[k],tot=p.items.reduce((t,x)=>t+(+x.cant||0),0);
+  return `<div class="pc pe"><div class="h"><span>PALETA ${k}</span><span id="pt${k}">${tot} bultos</span></div>
+  ${ed?`<div style="display:flex;gap:8px;align-items:center;margin:6px 0 2px"><small style="font-weight:700;color:#555">HU</small><input id="hh${k}" type="text" value="${esc(p.hu)}" autocapitalize="characters" style="text-transform:uppercase;font-weight:700" oninput="peHu(${k},this.value)"></div>`:`<small>HU: <b>${esc(p.hu)}</b></small>`}
+  ${p.items.map((x,i)=>ed?`<div class="l"><span><b>${esc(x.codigo)}</b><div class="dsc">${esc(x.desc)}</div></span><input class="qi" type="text" inputmode="numeric" value="${x.cant}" oninput="this.value=this.value.replace(/\D/g,'');peQ(${k},${i},this.value)"><button class="ic" onclick="peDel(${k},${i})">🗑️</button></div>`
+   :`<div class="it"><b>${esc(x.codigo)}</b> ×${x.cant}<div class="dsc">${esc(x.desc)}</div></div>`).join('')}
+  ${ed?`<div class="ad"><input id="nc${k}" type="text" inputmode="numeric" autocomplete="off" placeholder="+ Código o EAN" onkeydown="if(event.key==='Enter'){event.preventDefault();$('nq${k}').focus()}"><input id="nq${k}" type="text" inputmode="numeric" placeholder="Cant." oninput="this.value=this.value.replace(/\D/g,'')" onkeydown="if(event.key==='Enter'){event.preventDefault();peAdd(${k})}"><button class="mn" onclick="peAdd(${k})">Agregar</button></div>
+  <div id="pm${k}" style="display:${peCambio(k)?'block':'none'};margin-top:8px"><select id="pms${k}" style="font-size:13px;padding:8px"><option value="">¿Por qué cambia la paleta?</option>${MOTAJ.map(x=>`<option>${x}</option>`).join('')}</select></div>
+  <button class="btn" style="margin:8px 0 0;padding:10px" onclick="peSave(${k})">GUARDAR PALETA ${k}</button>`:''}</div>`}).join('')||'<p style="text-align:center;color:#888">Aún no hay paletas registradas</p>'}
+function peHu(k,v){S.pe[k].hu=huN(v)||''}
+function peQ(k,i,v){const p=S.pe[k];p.items[i].cant=Math.round(+v)||0;$('pt'+k).textContent=p.items.reduce((t,x)=>t+(+x.cant||0),0)+' bultos';const m=$('pm'+k);if(m)m.style.display=peCambio(k)?'block':'none'}
+function peDel(k,i){S.pe[k].items.splice(i,1);$('acp').innerHTML=palCards(S.peD)}
+async function peAdd(k){const c=($('nc'+k).value||'').trim(),q=Math.round(+$('nq'+k).value);
+ if(!c)return toast('Escriba o escanee el código');if(!(q>0))return toast('Ingrese la cantidad');
+ const m=S.mara?(S.mara.get(nm(c))||null):await gq('buscarCodigo',c);if(!m)return alert('Código no encontrado: '+c);
+ const p=S.pe[k],x=p.items.find(z=>z.codigo===m.codigo);if(x)x.cant+=q;else p.items.push({codigo:m.codigo,desc:m.desc,cant:q});
+ $('acp').innerHTML=palCards(S.peD);toast('Agregado '+m.codigo+' ×'+q+' · falta GUARDAR PALETA '+k)}
+async function peSave(k){const p=S.pe[k];
+ if(!p.items.length)return alert('La paleta quedó sin códigos.');
+ if(p.items.some(x=>!(x.cant>0)))return toast('Todas las cantidades deben ser mayores que 0');
+ const hu=huN(p.hu);if(!hu)return toast('Falta el HU de la paleta (o SN)');p.hu=hu;
+ const qch=peCambio(k);if(!qch&&hu===p.huOrig)return toast('No hay cambios en la paleta '+k);
+ const mot=qch?$('pms'+k).value:'Cambio de HU';if(!mot)return toast('Seleccione por qué cambia la paleta');
+ const f={fase:S.cur.fase,fo:S.cur.fo,sis:S.cur.sis,fis:S.cur.fis,user:S.user,motivo:mot};
+ const d=await g('guardarPaleta',f,k,p.items.map(x=>({codigo:x.codigo,desc:x.desc,cant:x.cant})),p.hu);
+ if(d){S.cache[kc()]=d;invalidar(f.fo,kc());S.lines=d.lines;pintarReg(d);toast('Paleta '+k+' guardada ✔')}}
+function pintarReg(d){S.lines=d.lines;
+ $('rh').innerHTML=`FO: ${S.cur.fo} · FASE: ${S.cur.sinFase?'SIN FASE':S.cur.fase}<br><span style="font-weight:400;color:#666">SIST: ${esc(S.cur.sis||'—')} | ${esc(S.cur.fis||'—')}</span> ${conoH(S.cur.cono)}`;
+ const v=S.vista,fo=v==='fo',pl=v==='pal',L0=fo?d.vo:d.vf;
+ $('vF').classList.toggle('on',v==='fase');$('vO').classList.toggle('on',fo);$('vP').classList.toggle('on',pl);
+ $('acT').style.display=pl?'none':'';$('acp').style.display=pl?'block':'none';$('rchips').style.display=pl?'none':'';
+ const n=L0.filter(a=>!a.en).length,o=L0.filter(a=>a.otra).length,ok=L0.filter(a=>a.status==='CUADRADO'||a.status==='AJUSTE').length,L=L0.filter(a=>!S.solo||a.status!=='CUADRADO');
+ $('nota').innerHTML=(d.pk&&!d.pk.conf?`<b style="color:#d98a00;font-size:13px">⏳ Picking en curso: ${d.pk.ab} tareas abiertas (* = se compara con lo previsto)</b><br>`:d.pk?'<b style="color:#00a862;font-size:13px">✅ Fase confirmada: picking completo</b><br>':'<b style="color:#888;font-size:13px">📋 Aún sin picking: se compara con STOCK ENTREGAS</b><br>')
+  +(!fo&&!pl&&d.sinEsp?'<b style="font-size:13px">Esta fase no tiene esperado en las hojas</b><br>':'')
+  +(n?`<b style="color:#e30a17;font-size:13px">⚠️ ${n} código${n>1?'s':''} NO pertenece${n>1?'n':''} a esta FO</b><br>`:'')
+  +(o?`<b style="color:#d98a00;font-size:13px">↪ ${o} código${o>1?'s':''} de OTRA fase de la FO</b>`:'');
+ if(pl){$('acp').innerHTML=palCards(d);return}
+ $('rchips').innerHTML=`<span class="chip g">${ok}/${L0.length} códigos cuadrados</span>${L0.length-ok?`<span class="chip r">${L0.length-ok} con diferencia</span>`:''}
+  <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0"><input type="checkbox" style="width:auto" ${S.solo?'checked':''} onchange="S.solo=this.checked;pintarReg(S.cache[kc()])"> Mostrar solo diferencias</label>`;
+ $('ac').innerHTML=L.map(a=>{return `<tr class="${!a.en?'ra':a.otra?'ro':''}" onclick="verCod('${a.codigo}')" style="cursor:pointer"><td><b>${a.codigo}</b><div class="dsc">${esc(a.desc)}</div></td>
+  <td><b>${a.reg}</b>${a.ab?'<b style="color:#d98a00"> *</b>':''}</td>
+  <td><b class="${a.status}">${a.status==='AJUSTE'?'AJUSTE CAPACIDAD':a.status}</b>${!a.en?'<br><small style="color:#e30a17">⚠️ no es de la FO</small>':a.otra?'<br><small style="color:#d98a00">↪ es de otra fase</small>':''}${!fo&&a.status!=='CUADRADO'&&a.sf==='CUADRADO'?'<br><small style="color:#00a862">✔ cuadra a nivel FO</small>':''}${a.com?'<br><small style="color:#888">💬 '+esc(a.com)+'</small>':''}</td></tr>`}).join('')||'<tr><td colspan="3" style="text-align:center;color:#888">Sin datos</td></tr>'}
+async function verReg(){cerrar();S.edit=null;S.open=null;S.items=[];S.vista='fase';const f=kc();
+ if(S.cache[f])pintarReg(S.cache[f]);else{S.lines=[];$('ac').innerHTML='<tr><td colspan="3" style="text-align:center;color:#888">Cargando...</td></tr>'}
+ show('acum');
+ const d=await gq('getAcumulado',S.cur.fase,S.cur.fo);
+ if(d){S.cache[f]=d;if($('acum').classList.contains('on')&&kc()===f)pintarReg(d)}
+ else if(!S.cache[f])$('ac').innerHTML='<tr><td colspan="3" style="color:#c00">No se pudieron leer los registros. Vuelva a entrar.</td></tr>'}
+function verCod(c){S.sel=c;S.open=null;renderCod()}
+const descCod=c=>{const d=S.cache[kc()]||{vf:[],vo:[]},a=d.vf.find(x=>x.codigo===c)||d.vo.find(x=>x.codigo===c);return a?a.desc:((S.lines.find(l=>l.codigo===c)||{}).desc||'')};
+const huDe=(fa,pa)=>{const l=S.lines.find(x=>x.fase===fa&&x.pal==pa);return l&&l.hu?l.hu:'SN'};
+const MOTAJ=['Sobrante de picking: lo retiré (no se despacha)','Faltante: quedó en la ubicación de picking','Paleta de otra FO en mi ubicación: la retiré','Mi paleta estaba en otra ubicación','Error de conteo mío','Faltó registrar un código','Otro'];
+function renderCod(){const c=S.sel,p={};
+ S.lines.filter(l=>l.codigo===c).forEach(l=>p[l.fase+'|'+l.pal]=1);
+ const k=Object.keys(p);let tt=0;
+ const h=k.map(key=>{const[fa,pa]=key.split('|'),tot=S.lines.filter(l=>l.fase===fa&&l.pal==pa&&l.codigo===c).reduce((t,l)=>t+l.cant,0);tt+=tot;
+   return `<div class="pal" onclick="togPal('${key}')"><span>PALETA ${pa}${fa===S.cur.fase?'':' · FASE '+fa}<br><small>HU ${esc(huDe(fa,pa))}</small></span><span>${tot} BULTOS 👁</span></div>`+(S.open===key?detalle(key,c):'')}).join('')||'<p style="text-align:center;color:#888">Aún no está registrado en ninguna paleta</p>';
+ modal(`<h1>Código ${c}</h1><div class="dsc" style="text-align:center;margin:-8px 0 12px;font-size:13px">${esc(descCod(c))}</div>`+h
+  +(k.length>1?`<div style="text-align:right;font-weight:700;font-size:13px;color:#444;margin:4px 0">Total registrado: ${tt} bultos en ${k.length} paletas</div>`:'')
+  +(k.length&&S.cur.est!=='CERRADO'?`<button class="btn" style="background:#fff;color:var(--navy);border:1.5px solid var(--navy)" onclick="cerrar();setVista('pal')">✏️ Corregir cantidades en PALETAS</button>`:'')
+  +ajForm(c)+`<button class="btn b" onclick="cerrar()">CERRAR</button><p style="text-align:center;margin:6px 0 0"><a href="#" onclick="menu();return false" style="color:var(--navy)">🏠 Volver al menú</a></p>`)}
+function detalle(key,c){const[fa,pa]=key.split('|'),l=S.lines.filter(x=>x.fase===fa&&x.pal==pa);
+ return `<table><tr><th>Código</th><th>Cant</th></tr>${l.map(x=>`<tr class="${x.codigo===c?'hl':''}"><td><b>${x.codigo}</b><div class="dsc">${esc(x.desc)}</div></td><td><b>${x.cant}</b></td></tr>`).join('')}</table>`}
+function ajForm(c){const d=S.cache[kc()]||{vf:[]},a=d.vf.find(x=>x.codigo===c);
+ if(!a||!['FALTANTE','PENDIENTE','AJUSTE'].includes(a.status))return'';
+ const m=String(a.com||'').match(/^Ajuste por capacidad(?: \(tonelaje\))? - No se cargó (\d+) cajas(?: - (.*))?$/),n=m?m[1]:'',t=m?(m[2]||''):'';
+ return `<div style="border-top:1px solid #ddd;margin-top:12px;padding-top:10px"><b style="font-size:13px">🚚 Ajuste por capacidad</b>
+ <small style="color:#666;display:block;margin:2px 0 6px">Si lo previsto no se cargó completo por capacidad del vehículo, déjelo anotado. Lo validado queda como despachado.</small>
+ <input id="ajn" type="text" inputmode="numeric" autocomplete="off" placeholder="Cajas que NO se cargaron" value="${n}" oninput="this.value=this.value.replace(/\D/g,'')" style="padding:9px;font-size:14px">
+ <input id="ajt" type="text" autocomplete="off" placeholder="Detalle (opcional)" value="${esc(t)}" style="padding:9px;font-size:14px">
+ <button class="btn" style="margin:6px 0 0;padding:10px" onclick="guardarAj()">GUARDAR AJUSTE</button>${a.com?`<button class="btn" style="margin:6px 0 0;padding:9px;background:#fff;color:#c00;border:1.5px solid #c00" onclick="guardarAj(1)">Quitar ajuste</button>`:''}</div>`}
+async function guardarAj(quitar){const c=S.sel,d=S.cache[kc()]||{vf:[]},a=d.vf.find(x=>x.codigo===c)||{},n=$('ajn').value.trim(),t=$('ajt').value.trim();
+ if(!quitar&&!(+n>0))return toast('Escriba cuántas cajas no se cargaron');
+ await g('guardarComCod',S.cur.fase,S.cur.fo,c,a.desc||'',quitar?'':'Ajuste por capacidad (tonelaje) - No se cargó '+n+' cajas'+(t?' - '+t:''));
+ cerrar();toast(quitar?'Ajuste quitado':'Ajuste guardado ✔');
+ const dd=await gq('getAcumulado',S.cur.fase,S.cur.fo);if(dd){S.cache[kc()]=dd;pintarReg(dd)}}
+function togPal(k){S.open=S.open===k?null:k;renderCod()}
+
+/* ===== CRUCE POR HU Y PALETAS ===== */
+async function abrirCruce(){cerrar();$('chu').innerHTML='<p style="text-align:center;color:#888">Cruzando…</p>';$('crt').textContent='FO '+S.cur.fo;show('cruce');
+ const r=await g('getCruceHU',S.cur.fo);S.cruce=r;if(r)r.fo=S.cur.fo;pintarCruce()}
+function pintarCruce(){
+ const r=S.cruce,el=$('chu'),t=S.ct==='p';$('tP').classList.toggle('on',t);$('tH').classList.toggle('on',!t);
+ if(!r)return el.innerHTML='<p style="color:#c00">No se pudo calcular el cruce.</p>';
+ if(r.sinPicking)return el.innerHTML=`<p style="text-align:center;line-height:1.5">Esta FO todavía <b>no tiene PICKING cargado</b>.<br>Hay ${r.paletas} paleta${r.paletas===1?'':'s'} registrada${r.paletas===1?'':'s'}; por ahora se compara solo por cantidades (pantalla REGISTROS).<br>Cuando cargue la fase picada en la hoja PICKING, vuelva a entrar y se cruza por HU.</p>`;
+ const m=r.resumen,solo=$('solo').checked;
+ const chips=`<div style="margin:8px 0"><span class="chip g">${m.cuadrados}/${m.hus} HU cuadrados</span>${m.conDif?`<span class="chip r">${m.conDif} HU con diferencias</span>`:''}${m.sinReg?`<span class="chip o">${m.sinReg} HU sin registrar</span>`:''}${m.multi?`<span class="chip r">${m.multi} HU en +1 paleta</span>`:''}${m.sn?`<span class="chip r">${m.sn} paleta${m.sn>1?'s':''} SIN HU</span>`:''}${m.fantasma?`<span class="chip r">${m.fantasma} HU fantasma</span>`:''}${m.varios?`<span class="chip o">${m.varios} paleta${m.varios>1?'s':''} con varios HU</span>`:''}${m.noId?`<span class="chip r">${m.noId} sin identificar</span>`:''}</div>`;
+ if(t){
+  const L=r.paletas.filter(p=>!solo||p.caso||p.tipo!=='ETIQ');
+  el.innerHTML=chips+(L.map(p=>{const bad=!p.huReal||/SIN HU REAL/.test(p.caso),warn=p.caso&&!bad;
+   return `<div class="pc ${bad?'bad':warn?'warn':''}"><div class="h"><span>PALETA ${p.pal} · FASE ${p.fase}</span><span>${p.huReal?(p.idx&&p.nPal>1?'paleta '+p.idx+' de '+p.nPal:''):'—'}</span></div>
+   <small>HU registrado: <b>${esc(p.huReg)}</b>${p.tipo==='SN'?' (sin etiqueta)':p.tipo==='FANTASMA'?' (no existe en PICKING = HU fantasma)':p.tipo==='ETIQ_NO_CUADRA'?' (existe, pero no corresponde al contenido)':''}</small>
+   <small>HU REAL: <b style="color:var(--navy)">${esc(p.huReal||'No identificado')}</b>${p.users?' · picó: '+esc(p.users):''}</small>
+   ${p.caso?`<small><b>${esc(p.caso)}</b> · ${esc(p.obs)}</small>`:''}
+   <div class="it">${p.items.map(i=>`${i.codigo} <b>×${i.cant}</b>`).join(' · ')}</div></div>`}).join('')||'<p style="text-align:center;color:#00a862;font-weight:700">✅ Todas las paletas con su HU correcto</p>');
+ }else{
+  const L=r.hus.filter(h=>!solo||h.status!=='CUADRADO'||h.n>1||h.caso);
+  el.innerHTML=chips+(L.map(h=>`<div class="pc ${/CUADRADO/.test(h.status)&&h.n<=1?'':'warn'}"><div class="h"><span>${esc(h.hu)}</span><b class="st ${h.status.replace(/ /g,'_')}">${h.status}</b></div>
+   <small>FASE ${h.fase} · ${h.n} paleta${h.n===1?'':'s'}${h.users?' · picó: '+esc(h.users):''}</small>${h.caso||h.obs&&h.obs!=='OK'?`<small>${esc(h.obs)}</small>`:''}
+   ${h.dif.filter(d=>d.dif).map(d=>`<div class="it">${d.codigo} ${esc(String(d.desc).slice(0,22))}: sistema <b>${d.esp}</b> · registrado <b>${d.reg}</b> <b style="color:${d.dif<0?'#e30a17':'#d98a00'}">(${d.dif>0?'+':''}${d.dif})</b></div>`).join('')}</div>`).join('')||'<p style="text-align:center;color:#00a862;font-weight:700">✅ Todos los HU cuadran</p>');
+ }}
+
+/* ===== CIERRE ===== */
+async function finalizarAud(){
+ const d0=await gq('getAcumulado',S.cur.fase,S.cur.fo),sc=0;
+ if(!confirm((sc?'⚠️ Hay '+sc+' código(s) con diferencia SIN comentario (toque el código en REGISTROS para comentar).\n\n':'')+'¿Finalizar auditoría de esta fase? Se registrará la hora de fin y el cruce por HU.'))return;
+ if(S.items.length&&!S.edit){await finPaleta();if(S.items.length)return}
+ const fase=S.cur.fase;
+ S.cur.est='CERRADO';S.items=[];show('lista');renderFOs();coment();toast('Cerrando viaje...');
+ const ok=await gq('finalizar',0,fase);
+ if(!ok){S.cur.est='EN PROCESO';renderFOs();cerrar();return alert('No se pudo cerrar el viaje. Intente de nuevo.')}
+ toast('Viaje cerrado ✔');cargarFOs(true)}
+function coment(){
+ if(S.cur.est!=='CERRADO')return modal(`<h1>Cierre el viaje para poder comentar</h1><button class="btn" onclick="cerrar()">OK</button>`);
+ modal(`<h1>VIAJE CERRADO<br>COMENTARIO</h1>${COMENT.map(c=>`<label style="display:block;font-weight:400;padding:6px 0"><input type="radio" name="cm" value="${c}" style="width:auto"> ${c}</label>`).join('')}
+ <textarea id="ctxt" rows="2" placeholder="Detalle (opcional)"></textarea><button class="btn" onclick="guardarCom()">Guardar</button>`)}
+async function guardarCom(){const r=document.querySelector('input[name=cm]:checked');if(!r)return toast('Seleccione un comentario');
+ await g('guardarComentario',0,S.cur.fase,r.value+($('ctxt').value?' - '+$('ctxt').value:''));cerrar();toast('Comentario guardado · al terminar de acomodar pulse FIN DEL MODULADO',3800)}
+</script>
+<script>
+(function(){
+let T='',D=[],tab='P',pk='T',_b=0,fm=false;
+function amodal(h){$('mb').className='A';$('mb').innerHTML=h;$('m').classList.add('on')}
+function bz(m){_b++;$('busyt').innerHTML=m||'Procesando…';$('busy').style.display='flex'}
+function unbz(){_b=Math.max(0,_b-1);if(!_b)$('busy').style.display='none'}
+
+/* llamada con token; si la sesión venció vuelve al login */
+function call(msg,fn,...a){bz(msg);return new Promise((ok,ko)=>google.script.run
+ .withSuccessHandler(v=>{unbz();ok(v)})
+ .withFailureHandler(e=>{unbz();if(/Sesión/.test(e.message)){alert(e.message);salir()}else alert(e.message);ko(e)})[fn](T,...a)).catch(()=>null)}
+
+$('apw').addEventListener('keydown',e=>{if(e.key==='Enter')entrar()});
+function entrar(){const u=$('ausr').value,p=$('apw').value;if(!u||!p)return toast('Ingrese usuario y contraseña');bz('Verificando…');
+ google.script.run.withSuccessHandler(r=>{unbz();if(!r.ok)return alert(r.msg);T=r.token;$('apw').value='';show('apanel');setTab('P',true);cargar()})
+  .withFailureHandler(e=>{unbz();alert(e.message)}).adminLogin(u,p)}
+function salir(){T='';D=[];cerrar();show('login')}
+
+/* ===== LISTA ===== */
+const FOC=['#0f2150','#e30a17','#00a862','#d98a00','#7b3fe4','#0a84c6','#c2185b','#5d6d7e'];
+const vestado=f=>f.est==='CERRADO'?'C':f.est==='EN PROCESO'?'P':'N';
+const pkcls=f=>f.pk==='CONFIRMADA'?'C':f.pk==='EN CURSO'?'E':f.pk==='SIN PICKING'?'S':'X';
+const PKT={C:['c','PICKING COMPLETO'],E:['e','PICKING INCOMPLETO'],S:['n','SOLO ENTREGA'],X:['x','FUERA DE DRIVE']};
+function setTab(t,q){tab=t;['C','P','N'].forEach(k=>$('at'+k).classList.toggle('on',k===t));if(!q)pintar()}
+function setPk(p){pk=p;pintar()}
+async function cargar(){if(D.length){google.script.run.withSuccessHandler(r=>{if(r){D=r;pintar()}}).withFailureHandler(()=>{}).adminFases(T);return}
+ const r=await call('Leyendo las hojas…','adminFases');if(r){D=r;pintar()}}
+function pintar(){
+ ['T','S','E','C'].forEach(k=>$('ap'+k).classList.toggle('on',k===pk));
+ barDia('A');
+ const sinMod=[...new Set(D.filter(f=>f.est==='CERRADO'&&!f.finMod).map(f=>f.fo))].length;
+ $('amod').innerHTML=sinMod||fm?`<button class="al ${fm?'on':''}" onclick="AD.verMod()">⚠ FO sin fin del modulado (${sinMod})${fm?' · tocar para ver todas':''}</button>`:'';
+ const vis=D.filter(visDia),q=($('abus').value||'').trim().toUpperCase();
+ const cnt={C:0,P:0,N:0};vis.forEach(f=>cnt[vestado(f)]++);
+ $('atC').textContent='VALIDADAS ('+cnt.C+')';$('atP').textContent='EN PROCESO ('+cnt.P+')';$('atN').textContent='PENDIENTES ('+cnt.N+')';
+ const hit=f=>!q||[f.fo,f.fase,f.sis,f.fis,f.cono,f.val].join(' ').toUpperCase().indexOf(q)>=0;
+ const base=vis.filter(f=>vestado(f)===tab&&hit(f)&&(!fm||tab!=='C'||!f.finMod)),n={T:base.length,S:0,E:0,C:0};base.forEach(f=>{const k=pkcls(f);if(n[k]!==undefined)n[k]++});
+ $('apT').textContent='TODOS ('+n.T+')';$('apS').textContent='SOLO ENTREGA ('+n.S+')';$('apE').textContent='PICKING INCOMPLETO ('+n.E+')';$('apC').textContent='PICKING COMPLETO ('+n.C+')';
+ const L=base.filter(f=>pk==='T'||pkcls(f)===pk),fos=[...new Set(D.map(f=>f.fo))].sort(),col={};fos.forEach((f,i)=>col[f]=FOC[i%FOC.length]);
+ let out='';
+ [...new Set(L.map(f=>f.fo))].sort().forEach(fo=>{
+  const F=L.filter(f=>f.fo===fo).sort((a,b)=>String(a.fase).localeCompare(String(b.fase))),c=k=>F.filter(f=>pkcls(f)===k).length;
+  const res=[c('C')?c('C')+' completo':'',c('E')?c('E')+' incompleto':'',c('S')?c('S')+' solo entrega':''].filter(Boolean).join(' · ');
+  out+=`<div class="fo"><div class="foh" style="background:${col[fo]||FOC[0]}"><div class="tt"><b>FO ${fo||'— SIN FO —'}</b><small>${F.length} fase${F.length>1?'s':''}${res?' · '+res:''}</small>${fo?lim_(fo):''}</div>
+   ${fo?`<div class="ac"><button class="mn" onclick="AD.viaje('${fo}')">⬇ Viaje</button><button class="mn" onclick="AD.cruceHU('${fo}')">⬇ Cruce HU</button></div>`:''}</div>
+   ${modH(fo)}${F.map(f=>fila(f)).join('')}${fo?`<div class="fb"><a href="#" onclick="AD.borrarFO('${fo}');return false">🗑 Borrar FO completa</a></div>`:''}</div>`});
+ $('alista').innerHTML=out||'<p style="text-align:center;color:#888">No hay fases en esta vista</p>'}
+function lim_(fo){const all=D.filter(x=>x.fo===fo),tot=all.reduce((t,x)=>t+(x.pal||0),0),lim=(all.find(x=>x.lim)||{}).lim||0;
+ return `<span class="lim ${lim&&tot>lim?'bad':''}" onclick="AD.limite('${fo}',${lim})">📦 ${tot} paleta${tot===1?'':'s'}${lim?' · límite '+lim+(tot>lim?' · ⚠ reducir '+(tot-lim):''):' · fijar límite'} ✎</span>`}
+async function limite(fo,cur){const T=await call('Calculando paletas teóricas…','adminTeorico',fo);
+ const v=prompt('Límite de paletas de la FO '+fo+(T&&T.sug?'\n(SAP: '+T.tot+' paletas = '+T.ent+' enteras + '+T.m+' mixtas → sugerido '+T.sug+')':'')+'\n(0 = quitar el límite)',cur||(T&&T.sug)||'');if(v===null)return;const n=Math.round(+v);if(v.trim()===''||!(n>=0))return alert('Escriba un número');
+ const r=await call('Guardando límite…','adminSetLimite',fo,n);if(!r)return;if(!r.ok)return alert(r.msg);toast('Límite guardado ✔');cargar()}
+function verMod(){fm=!fm;S.dias.C=fm?'':hoyStr();setTab('C')}
+const p2=n=>('0'+n).slice(-2),loc=s=>{const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})/.exec(s||'');return m?`${m[3]}-${p2(m[2])}-${p2(m[1])}T${p2(m[4])}:${m[5]}`:''};
+const ahoraL=()=>new Date().toLocaleString('sv-SE',{timeZone:'America/Lima'}).slice(0,16).replace(' ','T');
+function marcarMod(fa){const f=D.find(x=>String(x.fase)===String(fa));if(!f)return;const C=D.filter(x=>x.fo===f.fo&&x.est==='CERRADO'),fin=C.reduce((m,x)=>tsL(x.fin)>tsL(m)?x.fin:m,C[0].fin);
+ amodal(`<h2>Fin del modulado · FO ${esc(f.fo)}</h2><div class="sm" style="margin-bottom:8px">Última validación cerrada: ${esc(fin||'—')}${f.finMod?' · Fin del modulado actual: '+esc(f.finMod):''}</div>
+ <label>Hora de fin del modulado</label><input type="datetime-local" id="fmH" value="${f.finMod?loc(f.finMod):ahoraL()}" min="${loc(fin)}" max="${ahoraL()}">
+ <button class="btn full" onclick="AD.okMod('${fa}')">GUARDAR</button><button class="btn b full" onclick="cerrar()">CANCELAR</button>`)}
+async function okMod(fa){const hh=$('fmH').value;if(!hh)return alert('Indique la hora');const r=await call('Guardando…','adminFinModulado',fa,hh);if(!r)return;if(!r.ok)return alert(r.msg);cerrar();toast('Fin del modulado guardado ✔');cargar()}
+function fila(f){const k=pkcls(f),p=PKT[k],fa=f.fase,ec=f.est==='EN PROCESO'?'ep':f.est==='CERRADO'?'ce':'pe';
+ const prog=f.bul?`📦 ${f.pal} paleta${f.pal===1?'':'s'} · ${f.bul} bultos`:'';
+ return `<div class="fr"><div class="a1"><span>${f.sinFase?'SIN FASE':fa}</span>${conoH(f.cono)}<span class="can">${esc(f.sis||'—')} | ${esc(f.fis||'—')}</span></div><span class="est ${ec}">${f.est}</span>
+ <div class="a2"><span class="pkb ${p[0]}">${p[1]}${k==='E'?' · '+f.ab+' abiertas':''}</span>${prog?`<span>${prog}</span>`:''}<span>👤 ${f.val?esc(f.val):'Sin validador'}</span>${f.ini?`<span>▶ ${esc(f.ini)}</span>`:''}${f.fin?`<span>■ ${esc(f.fin)}</span>`:''}</div>
+ <div class="a3">${f.fo?'':(f.sinFase?'':`<button class="mn" onclick="AD.asignarFO('${fa}')">🏷 Asignar FO</button>`)}${f.fo?`<button class="mn" onclick="AD.verReg('${f.fo}','${fa}')">📝 Registros</button>`:''}
+ ${f.est==='CERRADO'?`<button class="mn gr" onclick="AD.reabrir('${fa}')">↩ Reabrir</button>`:f.est==='EN PROCESO'?`<button class="mn gr" onclick="AD.cerrarV('${fa}')">🔒 Cerrar validación</button>`:''}</div></div>`}
+function modH(fo){const C=D.filter(x=>x.fo===fo&&x.est==='CERRADO');if(!C.length||D.some(x=>x.fo===fo&&x.est==='EN PROCESO'))return'';
+ const fa=C[0].fase,sin=C.filter(x=>!x.finMod);
+ if(!sin.length){const f=C[0];return `<div class="md2 ok">✅ Modulado de la FO terminado ${esc(f.finMod)} · <b>${f.tMod!==''?f.tMod+' min':'—'}</b> de modulado${f.tVal!==''?' · '+f.tVal+' min de validación':''}${f.modAj==='SI'?' · <i>marcado por administrador</i>':f.modPor?' · '+esc(f.modPor):''}<button class="mn" onclick="AD.marcarMod('${fa}')">✎ hora</button></div>`}
+ const fin=Math.max(...C.map(x=>tsL(x.fin))),el=Math.max(0,Math.floor((Date.now()-fin)/60000));
+ return `<div class="md2 ${el>10?'bad':'warn'}">⚠ El auxiliar no marcó el FIN DEL MODULADO de la FO · hace ${el} min<button class="mn" onclick="AD.marcarMod('${fa}')">Marcar fin</button></div>`}
+async function asignarFO(fa){const sg=await call('Buscando la FO por contenido…','adminSugerirFO',fa);const fo=(prompt('FO de la fase '+fa+':'+(sg?'\n(Sugerida: los '+sg.n+' códigos del picking están en las entregas de esa FO)':''),sg?sg.fo:'')||'').trim();if(!fo)return;if(!/^\d{6,}$/.test(fo))return alert('La FO debe ser un número (ej. 1000171135).');const r=await call('Asignando FO…','adminAsignarFO',fa,fo);if(!r)return;if(!r.ok)return alert(r.msg);toast('FO asignada ✔');cargar()}
+async function reabrir(fa){if(!confirm('¿Reabrir la validación de la fase '+fa+'?'))return;const r=await call('Reabriendo…','adminReabrir',fa);if(!r)return;if(!r.ok)return alert(r.msg);toast('Fase reabierta');cargar()}
+async function cerrarV(fa){if(!confirm('¿Cerrar la validación de la fase '+fa+'? Se guardan los resultados y el cruce por HU.'))return;const r=await call('Cerrando validación…','adminCerrar',fa);if(!r)return;if(!r.ok)return alert(r.msg);toast('Validación cerrada ✔');cargar()}
+async function borrarFO(fo){
+ if(!confirm('¿Borrar la FO '+fo+'?\n\nSe eliminan sus registros, estados de validación, resultados, cruces y comentarios.\nNO se tocan las hojas PICKING / STOCK / MONITOR.'))return;
+ const r=await call('Borrando FO…','adminBorrarFO',fo);if(r){toast('FO borrada ('+r.filas+' filas)');cargar()}}
+
+/* ===== VER / EDITAR REGISTROS ===== */
+let R=null;
+function setR(r){R.aj=null;R.pals={};r.lines.filter(x=>x.fase===String(R.fase)).forEach(x=>{const p=R.pals[x.pal]=R.pals[x.pal]||{hu:x.hu||'SN',hora:x.hora||'',items:[]};p.items.push({codigo:x.codigo,desc:x.desc,cant:x.cant})});R.vf=r.vf||[];R.vo=r.vo||[];R.pk=r.pk;R.sinEsp=r.sinEsp}
+async function verReg(fo,fase){const r=await call('Leyendo registros…','adminRegistros',fo,fase);if(!r)return;R={fo,fase,vista:'cod',solo:false};setR(r);pintarReg();cargaHU()}
+function ajCap(c){const a=R.vf.find(x=>x.codigo===c);if(!a)return;const m=String(a.com||'').match(/^Ajuste por capacidad(?: \(tonelaje\))? - No se cargó (\d+) cajas(?: - (.*))?$/),n=m?m[1]:Math.max(0,a.esp-a.reg),t=m?(m[2]||''):'';
+ amodal(`<h2>Ajuste por capacidad · ${esc(c)}</h2><div class="sm" style="margin-bottom:8px">${esc(a.desc)}<br>Previsto ${a.esp} · validado (despachado) ${a.reg}</div>
+ <label>Cajas que NO se cargaron</label><input id="ajn" type="number" min="1" value="${n}"><label>Detalle (opcional)</label><input id="ajt" type="text" value="${esc(t)}">
+ <button class="btn full" onclick="AD.okAj('${c}')">GUARDAR AJUSTE</button><button class="mn" style="width:100%;margin:6px 0;background:#fff3dc;border-color:#e7c27a" onclick="AD.noVa('${c}')">🚫 NO VA · no se despacha el código completo (${a.esp})</button>${a.com?`<button class="mn rd" style="width:100%;margin:6px 0" onclick="AD.okAj('${c}',1)">Quitar ajuste</button>`:''}<button class="btn b full" onclick="AD.vistaReg(R.vista)">CANCELAR</button>`)}
+async function noVa(c){const a=R.vf.find(x=>x.codigo===c)||{};if(!(a.esp>0))return alert('Este código no tiene cantidad prevista en la FO.');if(!confirm('¿NO VA el código '+c+' (no se despacha ninguna de las '+a.esp+' cajas previstas)?'))return;
+ const r=await call('Guardando…','adminComCod',R.fo,R.fase,c,a.desc||'','Ajuste por capacidad (tonelaje) - No se cargó '+a.esp+' cajas - NO VA');if(r===null)return;
+ const d=await call('Leyendo registros…','adminRegistros',R.fo,R.fase);if(d){setR(d);pintarReg();cargar()}}
+async function okAj(c,quitar){const a=R.vf.find(x=>x.codigo===c)||{},n=Math.round(+$('ajn').value),t=($('ajt').value||'').trim();if(!quitar&&!(n>0))return alert('Escriba cuántas cajas no se cargaron');
+ const r=await call('Guardando…','adminComCod',R.fo,R.fase,c,a.desc||'',quitar?'':'Ajuste por capacidad (tonelaje) - No se cargó '+n+' cajas'+(t?' - '+t:''));if(r===null)return;
+ const d=await call('Leyendo registros…','adminRegistros',R.fo,R.fase);if(d){setR(d);pintarReg();cargar()}}
+function vistaReg(v){R.vista=v;if(v==='aj'&&!R.aj){R.aj='cargando';const fo=R.fo;google.script.run.withSuccessHandler(r=>{if(R&&R.fo===fo){R.aj=r||[];if(R.vista==='aj')pintarReg()}}).withFailureHandler(()=>{if(R){R.aj=[];pintarReg()}}).adminAjustes(T,fo)}pintarReg()}
+function ajH(){if(R.aj==='cargando'||!R.aj)return'<p style="text-align:center;color:#888">Leyendo ajustes…</p>';if(!R.aj.length)return'<p style="text-align:center;color:#00a862;font-weight:700">✅ Nadie cambió cantidades de paletas ya guardadas en esta FO</p>';
+ return R.aj.map(a=>`<div class="pc ${a.desp<a.antes?'warn':''}"><div class="h"><span>PALETA ${a.pal} · FASE ${esc(a.fase)}</span><span>🕒 ${esc(a.hora)}</span></div>
+  <div class="it"><b>${esc(a.codigo)}</b> ${esc(String(a.desc).slice(0,28))}: <b>${a.antes} → ${a.desp}</b> <b style="color:${a.desp<a.antes?'#e30a17':'#d98a00'}">(${a.desp>a.antes?'+':''}${a.desp-a.antes})</b></div>
+  <small>Motivo: <b>${esc(a.motivo||'—')}</b> · cambió: ${esc(a.usuario||'—')}</small>${a.pick?`<small>Picking del código: <b>${esc(a.pick)}</b></small>`:''}</div>`).join('')}
+function soloDif(c){R.solo=c;pintarReg()}
+const STC={AJUSTE:'#0a84c6',CUADRADO:'#00a862',FALTANTE:'#e30a17',SOBRANTE:'#d98a00',PENDIENTE:'#666','NO PERTENECE':'#e30a17','EN OTRA FASE':'#d98a00','DE OTRA FASE':'#d98a00'};
+function pintarReg(){
+ const ks=Object.keys(R.pals).map(Number).sort((a,b)=>a-b),v=R.vista,fi=D.find(f=>String(f.fase)===String(R.fase))||{},cer=fi.est==='CERRADO';
+ const fuente=R.pk?(R.pk.conf?'✅ Esperado = PICKING completo':'⏳ Esperado = PICKING en curso ('+R.pk.ab+' tareas abiertas)'):'📋 Esperado = ENTREGAS (aún sin picking)';
+ const tabs=`<div class="tabs"><button class="${v==='pal'?'on':''}" onclick="AD.vistaReg('pal')">PALETAS</button><button class="${v==='cod'?'on':''}" onclick="AD.vistaReg('cod')">CÓDIGOS · FASE</button><button class="${v==='fo'?'on':''}" onclick="AD.vistaReg('fo')">CÓDIGOS · TOTAL FO</button><button class="${v==='aj'?'on':''}" onclick="AD.vistaReg('aj')">AJUSTES</button></div>`;
+ let cuerpo='';
+ if(v==='pal'){
+  const dif=c=>{const a=R.vf.find(z=>z.codigo===c);return a?`<div class="dsc" style="color:${a.reg===a.esp?'#00a862':'#c0392b'};font-weight:700">En la fase: hay ${a.reg} · debe ser ${a.esp}</div>`:''};
+  const pcs=ks.map(k=>{const p=R.pals[k],tot=p.items.reduce((t,x)=>t+(+x.cant||0),0),b=hrBox(k);return `<div class="pc"><div class="ph"><div style="flex:1;min-width:0"><label>HU · ${tot} bultos${p.hora?' · 🕒 '+esc(p.hora):''}</label>${cer?`<div class="huB ro">${esc(p.hu)}</div>`:`<input class="huB" type="text" value="${esc(p.hu)}" oninput="AD.R.pals[${k}].hu=this.value.toUpperCase()">`}</div><span class="pn"><small>PALETA</small><b>${k}</b></span></div>
+  <div id="hr${k}" class="hr ${b[0]}">${b[1]}</div>
+  ${p.items.map((x,i)=>`<div class="l"><span><b>${esc(x.codigo)}</b><div class="dsc">${esc(x.desc)}</div>${dif(x.codigo)}</span>${cer?`<b style="text-align:center">${x.cant}</b><span></span>`:`<input type="number" min="1" value="${x.cant}" oninput="AD.R.pals[${k}].items[${i}].cant=+this.value"><button class="ic" onclick="AD.quitL(${k},${i})">🗑️</button>`}</div>`).join('')}
+  ${cer?'':`<div class="ad"><input id="nc${k}" type="text" inputmode="numeric" autocomplete="off" placeholder="+ Código o EAN" onkeydown="if(event.key==='Enter'){event.preventDefault();$('nq${k}').focus()}"><input id="nq${k}" type="number" min="1" placeholder="Cant." onkeydown="if(event.key==='Enter'){event.preventDefault();AD.addL(${k})}"><button class="mn gr" onclick="AD.addL(${k})">Agregar</button></div>
+  <div style="display:flex;gap:8px;align-items:center"><button class="btn full" style="flex:1;padding:9px;margin:0" onclick="AD.guardarPal(${k})">GUARDAR PALETA ${k}</button><button class="mn rd" onclick="AD.elimPal(${k})">Eliminar paleta</button></div>`}</div>`}).join('');
+  cuerpo=(cer?'<p style="text-align:center;font-weight:700;color:#d98a00;margin:6px 0">🔒 Validación cerrada: para cambiar paletas use ↩ Reabrir en la lista.</p>':`<button class="btn w full" style="padding:9px;margin:4px 0" onclick="AD.nuevaPal()">+ Nueva paleta</button>`)+(pcs||'<p style="text-align:center;color:#888">Esta fase aún no tiene registros</p>');
+ }else if(v==='aj'){
+  cuerpo=ajH();
+ }else{
+  const L0=v==='fo'?R.vo:R.vf,ok=L0.filter(a=>a.status==='CUADRADO'||a.status==='AJUSTE').length,L=L0.filter(a=>!R.solo||a.status!=='CUADRADO');
+  const enP=c=>{const o=[];ks.forEach(k=>{const q=R.pals[k].items.filter(x=>x.codigo===c).reduce((t,x)=>t+(+x.cant||0),0);if(q)o.push('P'+k+'×'+q)});return o.length&&v!=='fo'?`<div class="dsc" style="color:#0a5aa8">📍 ${o.join(' · ')}</div>`:''};
+  const tr=a=>{const d=a.reg-a.esp,c=STC[a.status]||'#111';return `<tr><td><b>${esc(a.codigo)}</b><div class="dsc">${esc(a.desc)}</div>${enP(a.codigo)}</td><td style="text-align:center"><b>${a.reg}</b></td><td style="text-align:center">${a.esp}</td><td style="text-align:center;font-weight:700;color:${d<0?'#e30a17':d>0?'#d98a00':'#00a862'}">${d>0?'+':''}${d}</td><td><b style="color:${c};font-size:12px">${a.status==='AJUSTE'?'AJUSTE CAPACIDAD':a.status}</b>${v!=='fo'&&['FALTANTE','PENDIENTE','AJUSTE'].includes(a.status)?`<br><button class="mn" style="padding:4px 8px;font-size:11px" onclick="AD.ajCap('${a.codigo}')">🚚 ${a.status==='AJUSTE'?'editar':'ajuste capacidad'}</button>`:''}${a.ab?'<b style="color:#d98a00"> *</b>':''}${a.com?'<br><small style="color:#888">💬 '+esc(a.com)+'</small>':''}</td></tr>`};
+  cuerpo=`<div style="margin:6px 0"><span class="chip g">${ok}/${L0.length} códigos cuadrados</span>${L0.length-ok?`<span class="chip r">${L0.length-ok} con diferencia</span>`:''}</div>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="checkbox" style="width:auto" ${R.solo?'checked':''} onchange="AD.soloDif(this.checked)"> Mostrar solo diferencias</label>
+  <table><thead><tr><th>CÓDIGO</th><th>REGISTRADO</th><th>DEBE SER</th><th>DIF</th><th>STATUS</th></tr></thead><tbody>${L.map(tr).join('')||'<tr><td colspan="5" style="text-align:center;color:#888">Sin datos</td></tr>'}</tbody></table>`;
+ }
+ amodal(`<h2>Registros · FASE ${R.fase} ${conoH(fi.cono)}</h2><div class="sm" style="margin-bottom:4px">FO ${R.fo} · ${ks.length} paleta${ks.length===1?'':'s'}${fi.sis||fi.fis?' · SIST: '+esc(fi.sis||'—')+' | '+esc(fi.fis||'—'):''}</div><div class="sm" style="margin:0 0 6px;font-weight:700">${fuente}${R.sinEsp&&v!=='fo'?' · esta fase no tiene esperado en las hojas':''}</div>${tabs}${cuerpo}<button class="btn b full" onclick="cerrar()">CERRAR</button>`)}
+/* HU real de cada paleta (por contenido del PICKING) y en qué paleta se registró mal: SN, HU fantasma, etiqueta que no corresponde... */
+function hrBox(k){const x0=R.hu;if(!x0)return['ld','Calculando HU real…'];if(x0.sinPicking)return['ld','Sin PICKING cargado: aún no se puede identificar el HU real.'];
+ const x=x0.paletas.find(z=>z.fase===String(R.fase)&&z.pal===+k);if(!x)return['ld',''];
+ return[x.caso?'bad':'ok',`HU real: <b>${esc(x.huReal||'No identificado')}</b>${x.users?' · picó: '+esc(x.users):''}${x.caso?'<br><b>'+esc(x.caso)+'</b> · '+esc(x.obs):''}`]}
+function cargaHU(){const fo=R.fo,fase=R.fase;R.hu=null;
+ google.script.run.withSuccessHandler(r=>{if(!R||R.fo!==fo||R.fase!==fase)return;R.hu=r||{sinPicking:true,paletas:[]};
+  Object.keys(R.pals).forEach(k=>{const e=$('hr'+k);if(e){const b=hrBox(k);e.className='hr '+b[0];e.innerHTML=b[1]}})}).withFailureHandler(()=>{}).adminCruceHU(T,fo)}
+function addL(k){const c=($('nc'+k).value||'').trim(),q=Math.round(+$('nq'+k).value);
+ if(!c)return toast('Escriba o escanee el código');if(!(q>0))return toast('Ingrese la cantidad');
+ if(!S.mara)return alert('La lista de códigos (MARA) aún está cargando. Intente de nuevo en unos segundos.');
+ const m=S.mara.get(nm(c));if(!m)return alert('Código no encontrado en MARA: '+c);
+ R.pals[k].items.push({codigo:m.codigo,desc:m.desc,cant:q});pintarReg();toast('Agregado '+m.codigo+' ×'+q+' · falta GUARDAR PALETA '+k)}
+function nuevaPal(){const ks=Object.keys(R.pals).map(Number),n=(ks.length?Math.max(...ks):0)+1;R.pals[n]={hu:'SN',items:[]};pintarReg();
+ setTimeout(()=>{const e=$('nc'+n);if(e){e.scrollIntoView({block:'center'});e.focus()}},60)}
+function quitL(k,i){R.pals[k].items.splice(i,1);pintarReg()}
+async function guardarPal(k){const p=R.pals[k];if(!p.items.length)return alert('La paleta quedó sin códigos. Use "Eliminar paleta" si quiere borrarla.');
+ if(p.items.some(x=>!(x.cant>0)))return alert('Todas las cantidades deben ser mayores que 0.');
+ const r=await call('Guardando…','adminGuardarPaleta',R.fo,R.fase,k,p.hu||'SN',p.items);if(r){toast('Paleta '+k+' guardada ✔');setR(r);pintarReg();cargaHU()}}
+async function elimPal(k){if(!confirm('¿Eliminar la paleta '+k+' completa?'))return;const r=await call('Eliminando…','adminGuardarPaleta',R.fo,R.fase,k,'SN',[]);if(r){toast('Paleta eliminada');setR(r);pintarReg();cargaHU()}}
+
+/* ===== DESCARGAR: HOJA DEL VIAJE (FO) = como el "Picking por Transporte" de SAP + validado / diferencia / estado ===== */
+const r2=n=>Math.round(n*100)/100,sm=(a,k)=>a.reduce((t,x)=>t+(+x[k]||0),0);
+const cmtV=t=>String(t||'').replace(/Ajuste por capacidad(?: \(tonelaje\))? - No se cargó (\d+) cajas/g,'No se cargaron $1 cajas');
+function xl(wb,nm,a,w){const ws=XLSX.utils.aoa_to_sheet(a);ws['!cols']=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,ws,nm.slice(0,31))}
+async function viaje(fo){
+ const c=await call('Armando la hoja del viaje…','adminViaje',fo);if(!c)return;
+ const F=D.filter(x=>x.fo===fo).sort((a,b)=>String(a.fase).localeCompare(String(b.fase))),f0=F[0]||{},wb=XLSX.utils.book_new(),T=c.teorico,Rl=c.real;
+ const H=['MATERIAL','DESCRIPCIÓN','UM','PALLET.REF','EMPAQUES PREVISTOS','VALIDADO','DIFERENCIA','PESO KG','ESTADO','COMENTARIO'];
+ const A=[['VIAJE · FO',+fo],['Fecha',new Date().toLocaleDateString('es-PE',{timeZone:'America/Lima'})],['Fases',F.map(f=>f.fase).join(', ')],
+  ['Canal sistema | físico',F.map(f=>(f.sis||'—')+' | '+(f.fis||'—')).join('   ·   ')],['Cono',[...new Set(F.map(f=>f.cono).filter(Boolean))].join(', ')||'—'],
+  ['Validador',[...new Set(F.map(f=>f.val).filter(Boolean))].join(', ')||'—'],['Fin del modulado',f0.finMod||'—'],[],
+  ['PALETAS TEÓRICAS (SAP)',T.tot,'= '+T.ent+' ENT + '+T.m+' M (saldos '+T.saldos+')'],['PALETAS REGISTRADAS',Rl.pal,'= '+Rl.ent+' ENT + '+Rl.m+' M'],['LÍMITE FIJADO',c.lim||'—'],[],H];
+ const fl=x=>[x.codigo,x.desc,x.um,x.ref,x.esp,x.reg,x.dif,x.peso,x.estado,cmtV(x.com)],tot=(t,a)=>[t,'','',r2(sm(a,'ref')),sm(a,'esp'),sm(a,'reg'),sm(a,'dif'),r2(sm(a,'peso')),'',''];
+ for(let i=0,p=1;i<c.rows.length;i+=16,p++){const ch=c.rows.slice(i,i+16);ch.forEach(x=>A.push(fl(x)));A.push(tot('TOTALES HOJA '+p,ch),[])}
+ A.push(tot('TOTAL TRANSPORTE',c.rows));
+ xl(wb,'VIAJE',A,[12,46,6,11,12,10,11,11,22,40]);
+ if(c.porFase.length>1)c.porFase.forEach(x=>{const f=F.find(z=>String(z.fase)===String(x.fase))||{};
+  xl(wb,'FASE '+x.fase,[['FASE',x.fase],['CANAL',(f.sis||'—')+' | '+(f.fis||'—')],['VALIDADOR',f.val||'—'],[],['MATERIAL','DESCRIPCIÓN','PREVISTO','VALIDADO','DIFERENCIA','ESTADO','COMENTARIO']].concat(x.rows.map(y=>[y.codigo,y.desc,y.esp,y.reg,y.dif,y.estado,cmtV(y.com)])).concat([[],['TOTAL','',sm(x.rows,'esp'),sm(x.rows,'reg'),sm(x.rows,'dif')]]),[12,46,10,10,11,22,40])});
+ XLSX.writeFile(wb,'VIAJE_FO_'+fo+'.xlsx');toast('Hoja del viaje descargada ✔')}
+/* ===== DESCARGAR: CRUCE POR HU (rastreo): quién no cortó tarea, HU sin registrar, paletas con problema ===== */
+async function cruceHU(fo){
+ const c=await call('Armando el cruce por HU…','adminCruce',fo,'');if(!c)return;const h=c.hu;
+ if(!h||h.sinPicking)return alert('Esta FO todavía no tiene PICKING cargado: no se puede cruzar por HU.');
+ const pic=c.pic||{},nm=u=>String(u||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>{const p=pic[x.toUpperCase()];return p&&p.nombre?p.nombre+' ('+x+')':x}).join(', ');
+ const U={};h.hus.forEach(x=>String(x.users||'').split(',').map(z=>z.trim()).filter(Boolean).forEach(u=>{const o=U[u]=U[u]||{hu:0,nc:0,sr:0,cd:0};o.hu++;if(x.caso==='NO CORTARON TARIMA')o.nc++;if(x.status==='SIN REGISTRAR')o.sr++;if(x.status==='CON DIFERENCIAS')o.cd++}));
+ const wb=XLSX.utils.book_new(),pu=Object.keys(U).sort((a,b)=>(U[b].nc+U[b].sr+U[b].cd)-(U[a].nc+U[a].sr+U[a].cd)||a.localeCompare(b));
+ xl(wb,'POR PICADOR',[['FO',+fo],[],['USUARIO','NOMBRE','SUPERVISOR','HU DEL VIAJE','NO CORTARON TAREA','HU SIN REGISTRAR','HU CON DIFERENCIAS']].concat(pu.map(u=>{const p=pic[u.toUpperCase()]||{};return[u,p.nombre||'',p.sup||'',U[u].hu,U[u].nc,U[u].sr,U[u].cd]})),[16,36,24,12,18,16,18]);
+ xl(wb,'HU',[['FASE','HU','PICÓ','PALETAS','STATUS','CASO','OBSERVACIÓN','DIFERENCIAS (código: previsto / registrado)']].concat(h.hus.map(x=>[x.fase,x.hu,nm(x.users),x.paletas.map(p=>'P'+p).join(' + '),x.status,x.caso,x.obs,x.dif.filter(d=>d.dif).map(d=>d.codigo+': '+d.esp+' / '+d.reg).join(' · ')])),[10,24,38,14,18,22,50,50]);
+ xl(wb,'PALETAS',[['FASE','PALETA','HU REGISTRADO','HU REAL','TIPO','CASO','OBSERVACIÓN','PICÓ','CONTENIDO']].concat(h.paletas.map(p=>[p.fase,p.pal,p.huReg,p.huReal||'No identificado',p.tipo,p.caso,p.obs,nm(p.users),p.items.map(i=>i.codigo+' ×'+i.cant).join(' · ')])),[10,8,24,28,12,26,50,38,60]);
+ XLSX.writeFile(wb,'CRUCE_HU_FO_'+fo+'.xlsx');toast('Cruce por HU descargado ✔')}
+
+/* ===== CARGAR DOCUMENTO ===== */
+function togCarga(){const e=$('acargaP');e.style.display=e.style.display==='block'?'none':'block'}
+$('actipo').onchange=()=>{$('acwrap').style.display=$('actipo').value==='PICKING'?'flex':'none'};
+const cel=v=>v==null?'':typeof v==='number'?(Number.isInteger(v)?v.toLocaleString('fullwide',{useGrouping:false}):String(v)):String(v).trim();
+function leerArchivo(f){return new Promise((ok,ko)=>{const r=new FileReader();r.onerror=()=>ko(new Error('No se pudo leer el archivo'));
+ r.onload=()=>{try{const wb=XLSX.read(r.result,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];ok(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}).map(a=>a.map(cel)))}catch(e){ko(e)}};r.readAsArrayBuffer(f)})}
+async function subir(){
+ let filas;const f=$('acfile').files[0],t=$('actxt').value;
+ try{filas=f?await leerArchivo(f):t.trim()?t.split(/\r?\n/).filter(l=>l.trim()).map(l=>l.split('\t').map(x=>x.trim())):null}catch(e){return alert(e.message)}
+ if(!filas||filas.length<2)return toast('Seleccione un archivo o pegue las filas (con encabezados)');
+ const tipo=$('actipo').value;
+ if(tipo!=='PICKING'&&!confirm('Se reemplazará TODA la hoja '+$('actipo').selectedOptions[0].text.split(' (')[0]+'. ¿Continuar?'))return;
+ const r=await call('Cargando '+(filas.length-1)+' filas…','adminCargar',tipo,filas,$('acsobre').checked);
+ if(r){alert(r.msg);$('acfile').value='';$('actxt').value='';$('acsobre').checked=false;cargar()}}
+
+const AD={ir(){show('alogin');$('ausr').focus()},entrar,cargar,togCarga,salir,setTab,setPk,subir,viaje,cruceHU,noVa,borrarFO,verReg,reabrir,cerrarV,elimPal,quitL,guardarPal,vistaReg,soloDif,asignarFO,ajCap,okAj,pintar,addL,nuevaPal,tab:()=>tab,marcarMod,okMod,limite,verMod};
+/* el administrador se actualiza solo cada 45 s (si no hay una ventana abierta) para que las alertas aparezcan sin tocar nada */
+setInterval(()=>{if(!T||!$('apanel').classList.contains('on')||$('m').classList.contains('on'))return;
+ google.script.run.withSuccessHandler(r=>{if(r&&!$('m').classList.contains('on')){D=r;pintar()}}).withFailureHandler(()=>{}).adminFases(T)},45000);
+Object.defineProperty(AD,"R",{get:()=>R});
+Object.defineProperty(AD,"T",{get:()=>T});
+window.AD=AD;
+})();
+</script>
+<!-- ===== AUDITORIA (agregado) · pegar justo ANTES de </body> en Index.html ===== -->
+<style>
+#hoja{display:none;position:fixed;inset:0;background:#dfe5ee;z-index:60;overflow:auto;padding:10px}
+#hoja .bt{max-width:860px;margin:0 auto 10px;display:flex;gap:8px;flex-wrap:wrap}
+#hoja .bt button{border:0;border-radius:10px;padding:11px 16px;font-weight:800;font-size:13px;cursor:pointer;background:#0f2150;color:#fff}
+#hoja .bt button.w{background:#fff;color:#0f2150;border:2px solid #0f2150}
+#hoja .pg{background:#fff;max-width:860px;margin:0 auto;padding:20px 24px;box-shadow:0 2px 12px rgba(15,33,80,.2);font-family:"Open Sans",Arial,sans-serif;color:#111;font-size:12.5px}
+#hoja .hd{display:flex;align-items:center;gap:14px;border-bottom:3px solid #0f2150;padding-bottom:10px}
+#hoja .lg{font:800 30px Arial;color:#0f2150;letter-spacing:-2px;line-height:1}#hoja .lg b{color:#e30a17}#hoja .lg small{display:block;font:700 8px Arial;letter-spacing:4px}
+#hoja .tt{flex:1;text-align:center}#hoja .tt h2{margin:0;font-size:17px;letter-spacing:.5px;color:#0f2150}#hoja .tt div{font-size:12px;color:#444;margin-top:3px}
+#hoja .fob{background:#0f2150;color:#fff;border-radius:10px;padding:7px 14px;text-align:center;font-size:10px;letter-spacing:2px}#hoja .fob b{display:block;font-size:19px;letter-spacing:0}
+#hoja .ban{margin:12px 0;border-radius:10px;padding:10px 14px;font-weight:800;font-size:14px}
+#hoja .ban.ok{background:#e3f6ec;color:#00794a;border:2px solid #00a862}#hoja .ban.er{background:#fde8e8;color:#a30f1b;border:2px solid #e30a17}#hoja .ban.pr{background:#fff3dc;color:#8a5a00;border:2px solid #e0a100}
+#hoja .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid #cfd6e4;border-radius:10px;overflow:hidden;margin-bottom:12px}
+#hoja .gr>div{padding:7px 10px;border-right:1px solid #e3e8f2;border-bottom:1px solid #e3e8f2;min-height:44px}
+#hoja .gr label{display:block;font-size:9.5px;font-weight:800;letter-spacing:1px;color:#6b7690;text-transform:uppercase;margin-bottom:2px}
+#hoja .gr b{font-size:13px}#hoja .gr .w2{grid-column:span 2}#hoja .gr .w3{grid-column:span 3}
+#hoja table{width:100%;border-collapse:collapse;margin:0}
+#hoja th{background:#0f2150;color:#fff;font-size:10.5px;padding:7px 6px;text-align:left;letter-spacing:.5px}
+#hoja td{padding:5px 6px;border-bottom:1px solid #e3e8f2;font-size:11.5px;vertical-align:top}
+#hoja td.n,#hoja th.n{text-align:right;white-space:nowrap}
+#hoja tr:nth-child(even) td{background:#f6f8fc}
+#hoja tr.fa td,#hoja tr.so td{background:#fde8e8}#hoja tr.so td{background:#fff3dc}#hoja tr.aj td{background:#e6f1fb}#hoja tr.ot td{background:#fde8e8}
+#hoja td.es{font-weight:800;white-space:nowrap}#hoja tr.ok td.es{color:#00794a}#hoja tr.fa td.es{color:#c00}#hoja tr.so td.es{color:#b86e00}#hoja tr.aj td.es{color:#0a5aa8}#hoja tr.ot td.es{color:#c00}
+#hoja tr.tot td{background:#0f2150!important;color:#fff;font-weight:800;border:0}
+#hoja .ob{margin:12px 0 0;font-size:11.5px}#hoja .ob b{color:#0f2150}
+#hoja .fi{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:46px}
+#hoja .fi div{border-top:1.5px solid #111;text-align:center;font-size:10.5px;padding-top:4px;font-weight:700}
+#hoja .ft{margin-top:14px;font-size:9.5px;color:#777;text-align:center}
+#hoja a.ed{color:#004aad;text-decoration:none;font-size:11px;margin-left:6px}
+@media print{body>*:not(#hoja){display:none!important}#hoja{display:block!important;position:static!important;background:#fff;padding:0;overflow:visible}#hoja .bt,#hoja .np{display:none!important}#hoja .pg{box-shadow:none;max-width:none;padding:0}@page{size:A4;margin:10mm}#hoja *{-webkit-print-color-adjust:exact;print-color-adjust:exact}#hoja tr{page-break-inside:avoid}}
+</style>
+<div id="hoja"></div>
+<script>
+(function(){
+let CON=null;
+const f0=n=>Number(n).toLocaleString('es-PE'),f2=n=>Number(n).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}),f3=n=>Number(n).toLocaleString('es-PE',{minimumFractionDigits:3,maximumFractionDigits:3});
+const dash=v=>(v===''||v==null)?'—':v;
+/* llamada al servidor como administrador (usa el token de la sesión) */
+function callA(msg,fn,...a){const T=window.AD&&window.AD.T;
+ if(!T){alert('Sesión de administrador no disponible. Salga y vuelva a ingresar.');return Promise.resolve(null)}
+ $('busyt').innerHTML=msg;$('busy').style.display='flex';
+ return new Promise(ok=>google.script.run.withSuccessHandler(v=>{$('busy').style.display='none';ok(v)}).withFailureHandler(e=>{$('busy').style.display='none';alert(e.message);ok(null)})[fn](T,...a))}
+const cmt=t=>String(t||'').replace(/Ajuste por capacidad(?: \(tonelaje\))? - No se cargó (\d+) cajas/g,'No se cargaron $1 cajas');
+
+/* ===== CONSTANCIA DEL VIAJE (hoja para imprimir / guardar PDF) ===== */
+function conHTML(c){
+ const I=c.info,T=c.teorico||{},Rl=c.real||{},rows=c.rows||[];
+ const sm=k=>rows.reduce((t,x)=>t+(+x[k]||0),0);
+ const bad=rows.filter(r=>!/^(OK|NO VA|AJUSTE)/.test(r.estado)),nf=bad.filter(r=>/^FALTA/.test(r.estado)).length,ns=bad.filter(r=>/^SOBRA/.test(r.estado)).length;
+ const ban=!I.cerrada?['pr','⏳ VALIDACIÓN EN PROCESO — documento preliminar (aún no es la constancia final)']
+  :bad.length?['er','⚠ CON DIFERENCIAS — '+(nf?nf+' faltante'+(nf>1?'s':''):'')+(nf&&ns?' · ':'')+(ns?ns+' sobrante'+(ns>1?'s':''):'')+(bad.length-nf-ns?(nf||ns?' · ':'')+(bad.length-nf-ns)+' otro(s)':'')+' — revisar antes de despachar']
+  :['ok','✔ CONFORME — toda la mercadería prevista fue validada y cargada ('+rows.length+' códigos · '+f0(sm('reg'))+' cajas cargadas'+(rows.some(r=>/^(NO VA|AJUSTE)/.test(r.estado))?' · '+rows.filter(r=>/^(NO VA|AJUSTE)/.test(r.estado)).length+' con ajuste por capacidad, ver observaciones':'')+')'];
+ const cls=r=>/^OK/.test(r.estado)?'ok':/^FALTA/.test(r.estado)?'fa':/^SOBRA/.test(r.estado)?'so':/^(NO VA|AJUSTE)/.test(r.estado)?'aj':'ot';
+ const cell=(l,v,x)=>`<div class="${x||''}"><label>${l}</label><b>${v}</b></div>`;
+ const sap=T.tot!==undefined&&T.tot!==''?f2(T.tot)+' ('+T.ent+' ENT'+(T.m?' + '+T.m+' M':'')+')':'—';
+ const reg=Rl.pal!==undefined?Rl.pal+' ('+Rl.ent+' ENT + '+Rl.m+' M)':'—';
+ const obs=rows.filter(r=>r.com).map(r=>`<div>• <b>${esc(r.codigo)}</b> ${esc(String(r.desc).slice(0,40))}: ${esc(cmt(r.com))}</div>`).join('');
+ return `<div class="pg"><div class="hd"><div class="lg">ceva<b>▲</b><small>LOGISTICS</small></div>
+  <div class="tt"><h2>CONSTANCIA DE VALIDACIÓN Y DESPACHO</h2><div>Punto de expedición: <b>${esc(I.punto)}</b></div></div><div class="fob">FO<b>${esc(I.fo)}</b></div></div>
+  <div class="ban ${ban[0]}">${ban[1]}</div>
+  <div class="gr">
+   ${cell('Cliente',esc(dash(I.cliente)),'w2')}${cell('Fecha',esc(dash(I.fecha)))}
+   ${cell('Gestión',esc(dash(I.gestion)))}${cell('Transportista',esc(dash(I.transportista)))}${cell('Placa',esc(dash(I.placa)))}
+   ${cell('Validador',esc(dash((I.val||[]).join(', '))))}${cell('Despachador',esc(dash(I.despachador))+`<a href="#" class="ed np" onclick="EXT.desp('${esc(I.fo)}');return false">✎ editar</a>`)}${cell('Cono',(I.cono||[]).map(conoH).join(' ')||'—')}
+   ${cell('Inicio de validación',esc(dash(I.ini)))}${cell('Fin de validación',esc(dash(I.fin)))}${cell('Fin del modulado',esc(dash(I.finMod)))}
+   ${cell('Tiempo de validación',I.tVal===''?'—':I.tVal+' min')}${cell('Tiempo de modulado',I.tMod===''?'—':I.tMod+' min')}${cell('Paletas registradas','<span style="font-size:17px">'+esc(reg)+'</span>')}
+   ${cell('Fases · canal sistema | físico',(I.fases||[]).map(f=>esc(f.fase)+' · '+esc(f.sis||'—')+' | '+esc(f.fis||'—')).join('<br>')||'—','w2')}${cell('Paletas teóricas (SAP)',esc(sap))}
+  </div>
+  <table><thead><tr><th>CÓDIGO</th><th>DESCRIPCIÓN</th><th class="n">PALETAS</th><th class="n">CANTIDAD</th><th class="n">CARGADO</th><th class="n">DIF.</th><th class="n">PESO KG</th><th>ESTADO</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr class="${cls(r)}"><td><b>${esc(r.codigo)}</b></td><td>${esc(r.desc)}</td><td class="n">${r.ref===''?'—':f2(r.ref)}</td><td class="n">${f0(r.esp)}</td><td class="n">${f0(r.reg)}</td><td class="n">${r.dif>0?'+':''}${r.dif}</td><td class="n">${r.peso===''?'—':f3(r.peso)}</td><td class="es">${esc(r.estado)}</td></tr>`).join('')||'<tr><td colspan="8" style="text-align:center;color:#888">Sin códigos</td></tr>'}
+  <tr class="tot"><td colspan="2">TOTAL TRANSPORTE · ${rows.length} códigos</td><td class="n">${f2(Math.round(sm('ref')*100)/100)}</td><td class="n">${f0(sm('esp'))}</td><td class="n">${f0(sm('reg'))}</td><td class="n">${sm('dif')>0?'+':''}${sm('dif')}</td><td class="n">${f3(sm('peso'))}</td><td></td></tr></tbody></table>
+  ${obs?`<div class="ob"><b>Observaciones:</b>${obs}</div>`:''}
+  ${c.lim?`<div class="ob">Límite de paletas fijado para la FO: <b>${c.lim}</b></div>`:''}
+  <div class="fi"><div>VALIDADOR${(I.val||[]).length?'<br>'+esc(I.val.join(', ')):''}</div><div>DESPACHADOR${I.despachador?'<br>'+esc(I.despachador):''}</div><div>CHOFER / TRANSPORTISTA</div></div>
+  <div class="ft">Constancia generada por la app Inventario Canales · ${esc(I.generado)} · PALETAS = empaques ÷ cajas por paleta (2.00 = 2 paletas completas; decimales = saldo)</div></div>`}
+function hojaCon(c){const h=$('hoja');
+ h.innerHTML=`<div class="bt"><button onclick="EXT.imprimir()">🖨 IMPRIMIR / GUARDAR PDF</button><button class="w" onclick="EXT.desp('${esc(c.info.fo)}')">✎ DESPACHADOR</button><button class="w" onclick="EXT.cerrar()">✕ CERRAR</button></div>`+conHTML(c);
+ h.style.display='block';h.scrollTop=0}
+async function constancia(fo){const c=await callA('Armando la constancia…','adminConstancia',fo);if(!c)return;CON=c;hojaCon(c)}
+async function desp(fo){const v=prompt('Despachador de la FO '+fo+' (vacío = quitar):',(CON&&CON.info.despachador)||'');if(v===null)return;
+ const r=await callA('Guardando…','adminSetDespachador',fo,v.trim());if(!r)return;if(!r.ok)return alert(r.msg);
+ if(CON){CON.info.despachador=v.trim();hojaCon(CON)}toast('Despachador guardado ✔')}
+function cerrarH(){$('hoja').style.display='none'}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('hoja').style.display==='block')cerrarH()});
+
+/* ===== AUDITORÍA: STATUS HU + STATUS ERI_ERU (Excel) ===== */
+function wsFrom(a,w){const ws=XLSX.utils.aoa_to_sheet(a);ws['!cols']=w.map(x=>({wch:x}));
+ ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:Math.max(a.length-1,0),c:w.length-1}})};return ws}
+function foListaActual(){return [...document.querySelectorAll('#alista .fo .foh button[onclick*="AD.viaje("]')].map(b=>{const m=/AD\.viaje\('(\d+)'\)/.exec(b.getAttribute('onclick'));return m?m[1]:''}).filter(Boolean)}
+async function auditoria(fos){
+ fos=[...new Set(fos||foListaActual())];
+ if(!fos.length)return alert('No hay FO en la lista actual. Ajuste la pestaña, el día o la búsqueda.');
+ if(fos.length>1&&!confirm('Se auditarán '+fos.length+' FO de la lista actual (según pestaña, día y búsqueda).\n¿Continuar?'))return;
+ const HU=[],ERI=[],AV=[];let us=0;
+ for(let i=0;i<fos.length;i+=3){const r=await callA('Cruzando FO '+(i+1)+'–'+Math.min(i+3,fos.length)+' de '+fos.length+'…','adminAuditoria',fos.slice(i,i+3));
+  if(!r)return;HU.push(...r.hu);ERI.push(...r.eri);AV.push(...r.avisos);us=r.usuarios}
+ let n=0,last='';const hr=HU.map(r=>{if(r.k!==last){n++;last=r.k}return[n,r.hu,r.fecha,r.gestion,r.pal,r.obs,r.resp,r.fo,r.fase]});
+ n=0;last='';const er=ERI.map(r=>{if(r.k!==last){n++;last=r.k}return[n,r.fecha,r.fase,r.hu,r.codigo,r.desc,r.status,r.tipo,r.sistema,r.encontrado,r.resp,r.grupo,r.accion,r.dif,r.fo]});
+ if(!hr.length&&!er.length)return alert('Sin errores: no hay HU con problemas ni faltantes/sobrantes en las FO seleccionadas.'+(AV.length?'\n\n'+AV.join('\n'):''));
+ er.push(['','','','','','','','','','','','','TOTAL',er.reduce((t,x)=>t+(+x[13]||0),0),'']);
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,wsFrom([['N','HU CORRECTO','F. CONFIRMACIÓN','GESTIÓN','N° DE PALETA','OBSERVACIONES CALIDAD','RESPONSABLE','FO','FASE']].concat(hr),[5,30,16,18,12,38,30,13,13]),'STATUS HU');
+ XLSX.utils.book_append_sheet(wb,wsFrom([['N','F. CONFIRMACIÓN','FASE','HU','CODIGO','DESCRIPCION','STATUS','TIPO DE ERROR','SISTEMA','ENCONTRADO','RESPONSABLE','GRUPO','ACCION','Suma de DIFERENCIA','FO']].concat(er),[5,16,13,28,11,44,11,22,24,24,30,14,24,12,13]),'STATUS ERI_ERU');
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['CÓMO SE ARMÓ ESTE CRUCE'],[''],
+  ['STATUS HU','Una fila por paleta con problema de HU: no cortaron tarea (HU en 2+ paletas, P1/P2…), paleta sin HU (SN), HU vacío/fantasma, error de dígitos del HU, HU de otra fase, varios HU. La paleta 1 es la que tiene el HU correcto.'],
+  ['STATUS ERI_ERU','Solo faltantes y sobrantes a nivel de FO (si una fase deja un código de otra fase de la MISMA FO no es error). Cada diferencia se atribuye al HU que la causó; sobrante que no está en ningún HU = NO ENCONTRADO.'],
+  ['TIPO DE ERROR','Automático: CODIGO X OTRO (un código falta y otro sobra con la misma cantidad en la misma fase); lo demás sale como ERROR DE PICKING. CONFUSION DE CANAL / PASILLO / FLUJOS y ETIQUETA ERRADA dependen de dónde se encontró la mercadería: complételos en ENCONTRADO y TIPO DE ERROR.'],
+  ['SISTEMA / ENCONTRADO','SISTEMA = canal físico de la fase. ENCONTRADO queda vacío: la app aún no registra en qué canal se halló.'],
+  ['ACCION','Queda vacía para que usted la decida.'],
+  ['RESPONSABLE / GRUPO','Se obtiene del usuario de PICKING (E_xxx) con la hoja USUARIOS. Si un usuario lo comparten 2 personas, se elige por el turno (06:00–18:00 = DIA) cuando la columna GRUPO de USUARIOS está llena; si no, salen ambos nombres separados por " / ".'],
+  [''],['Usuarios cargados en la hoja USUARIOS',us||'NINGUNO (cargue colaboradores en CARGAR DOCUMENTO)']].concat(AV.length?[[''],['AVISOS']].concat(AV.map(a=>['',a])):[])),'LEEME');
+ XLSX.writeFile(wb,'AUDITORIA_HU_ERI_ERU_'+hoyStr()+'.xlsx');
+ toast('Auditoría descargada ✔ ('+hr.length+' filas HU · '+(er.length-1)+' filas ERI/ERU)');
+ if(AV.length)alert('Avisos:\n\n'+AV.join('\n'))}
+
+/* ===== COLABORADORES (hoja USUARIOS) ===== */
+function leerXlsx(f){return new Promise((ok,ko)=>{const r=new FileReader();r.onerror=()=>ko(new Error('No se pudo leer el archivo'));
+ r.onload=()=>{try{const wb=XLSX.read(r.result,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];
+  ok(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}).map(a=>a.map(v=>v==null?'':typeof v==='number'?(Number.isInteger(v)?v.toLocaleString('fullwide',{useGrouping:false}):String(v)):String(v).trim())))}catch(e){ko(e)}};r.readAsArrayBuffer(f)})}
+async function usuarios(){const f=$('xuf').files[0];if(!f)return toast('Seleccione el archivo de colaboradores');
+ let filas;try{filas=await leerXlsx(f)}catch(e){return alert(e.message)}
+ const r=await callA('Cargando colaboradores…','adminCargarUsuarios',filas);if(r){alert(r.msg);$('xuf').value=''}}
+
+/* ===== botones dentro del panel de administrador ===== */
+function inyectar(){
+ document.querySelectorAll('#alista .foh .ac').forEach(ac=>{if(ac.dataset.x)return;const b=ac.querySelector('button[onclick*="AD.viaje("]'),m=b&&/AD\.viaje\('(\d+)'\)/.exec(b.getAttribute('onclick'));if(!m)return;ac.dataset.x='1';
+  ac.insertAdjacentHTML('beforeend',`<button class="mn" onclick="EXT.constancia('${m[1]}')">🧾 Constancia</button><button class="mn" onclick="EXT.auditoria(['${m[1]}'])">⬇ Auditoría</button>`)});
+ const bar=document.querySelector('#apanel .bar');
+ if(bar&&!$('xAud'))bar.insertAdjacentHTML('beforeend','<button class="btn w" id="xAud" onclick="EXT.auditoria()">⬇ AUDITORÍA HU · ERI/ERU (lista actual)</button>');
+ const cp=$('acargaP');
+ if(cp&&!$('xuf'))cp.insertAdjacentHTML('beforeend','<div style="border-top:1px solid #dde;margin-top:12px;padding-top:10px"><b>Colaboradores (hoja USUARIOS)</b><div style="font-size:12px;color:#666;margin:3px 0 6px">Archivo con USUARIO ASIGNADO, APELLIDO, NOMBRE (y opcional SUPERVISOR, CARGO, GRUPO). Conserva el GRUPO que ya puso.</div><input type="file" id="xuf" accept=".xlsx,.xls,.csv" style="margin:4px 0;width:100%"><button class="btn full" onclick="EXT.usuarios()">CARGAR COLABORADORES</button></div>')}
+const al=$('alista');if(al)new MutationObserver(inyectar).observe(al,{childList:true});
+inyectar();
+window.EXT={constancia,auditoria,desp,usuarios,imprimir:()=>window.print(),cerrar:cerrarH,html:conHTML};
+})();
+</script>
+
+</body></html>
