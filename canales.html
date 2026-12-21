@@ -123,7 +123,7 @@ td{padding:10px;border-bottom:1px solid #dde;font-size:14px}.ic{border:0;backgro
 <!-- LISTA FO -->
 <div id="lista" class="s"><div class="logo" id="logo">ceva<b>▲</b><small>LOGISTICS</small></div>
 <h1>FASES <small id="quien" style="color:#888"></small></h1>
-<div style="display:flex;gap:8px;margin:6px 0"><button class="btn sm" style="flex:1;font-size:13px" onclick="toast('Actualizando…');cargarFOs(true)">ACTUALIZAR</button><button class="btn sm k" style="flex:1;font-size:13px" onclick="show('login')">VOLVER A USUARIOS</button></div>
+<div style="display:flex;gap:8px;margin:6px 0"><button class="btn sm" style="flex:1;font-size:13px" onclick="toast('Actualizando…');cargarFOs(true)">ACTUALIZAR</button></div>
 <div style="display:flex;gap:8px;margin:6px 0"><button class="btn sm vt on" id="fN" style="flex:1;padding:10px 4px;font-size:12px" onclick="S.fil='N';filtro()">PENDIENTES</button><button class="btn sm vt" id="fP" style="flex:1;padding:10px 4px;font-size:12px" onclick="S.fil='P';filtro()">EN PROCESO</button><button class="btn sm vt" id="fC" style="flex:1;padding:10px 4px;font-size:12px" onclick="S.fil='C';filtro()">CERRADAS</button></div>
 <div id="diaL" class="dia"><span class="lb">📅 Día:</span><input type="date" onchange="setDia(this.value,'L')"><button class="bh" onclick="setDia(hoyStr(),'L')">HOY</button><button class="ba" onclick="setDia(ayerStr(),'L')">AYER</button><button class="bt" onclick="setDia('','L')">TODAS</button></div>
 <div id="fos"></div></div>
@@ -288,8 +288,9 @@ function renderFOs(){
  $('fos').innerHTML=out||'<p style="text-align:center">No hay fases para mostrar</p>'}
 function filtro(){barDia('L');$('fN').classList.toggle('on',S.fil==='N');$('fP').classList.toggle('on',S.fil==='P');$('fC').classList.toggle('on',S.fil==='C');renderFOs()}
 async function cargarFOs(quiet){
+ if(!S.fos.length&&window.platCache){const c0=platCache('getFOs');if(c0){S.fos=c0;if($('lista').classList.contains('on'))renderFOs()}}   /* muestra al instante lo último visto */
  if(!S.fos.length)$('fos').innerHTML='<p style="text-align:center;color:#888">Leyendo las hojas…</p>';
- const r=await gq('getFOs');
+ const r=await gq('getFOs');if(r&&window.platCacheSet)platCacheSet('getFOs',r);
  if(!r){if(!S.fos.length)$('fos').innerHTML='<p style="text-align:center;color:#c00">No se pudo leer la hoja. Pulse ACTUALIZAR.</p>';return}
  S.fos=r;if($('lista').classList.contains('on'))renderFOs()}
 function abrir(i){S.cur=S.fos[i];if(S.cur.fo){const k0=kc();gq('getAcumulado',S.cur.fase,S.cur.fo).then(d=>{if(d)S.cache[k0]=d})}
@@ -485,9 +486,16 @@ async function finalizarAud(){
 function coment(){
  if(S.cur.est!=='CERRADO')return modal(`<h1>Cierre el viaje para poder comentar</h1><button class="btn" onclick="cerrar()">OK</button>`);
  modal(`<h1>VIAJE CERRADO<br>COMENTARIO</h1>${COMENT.map(c=>`<label style="display:block;font-weight:400;padding:6px 0"><input type="radio" name="cm" value="${c}" style="width:auto"> ${c}</label>`).join('')}
- <textarea id="ctxt" rows="2" placeholder="Detalle (opcional)"></textarea><button class="btn" onclick="guardarCom()">Guardar</button>`)}
+ <div id="dvj" style="border-top:1px solid #ddd;margin-top:10px;padding-top:8px"><small style="color:#888">Revisando diferencias del viaje…</small></div>
+ <textarea id="ctxt" rows="2" placeholder="Detalle (opcional)"></textarea><button class="btn" onclick="guardarCom()">Guardar</button>`);cargarDvj()}
+async function cargarDvj(){const r=S.cur.fo?await gq('getDifViaje',S.cur.fase,S.cur.fo):null,b=$('dvj');if(!b)return;
+ if(!r){b.innerHTML='';return}
+ if(!r.items.length){b.innerHTML='<small style="color:#2e7d32;font-weight:700">✔ Sin diferencias en este viaje</small>';return}
+ b.innerHTML='<b style="font-size:13px">Diferencias del viaje · indique el tipo de error</b>'+r.items.map(i=>`<div style="margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:10px"><div style="font-size:13px"><b>${esc(i.codigo)}</b> ${esc(i.desc)}</div><div style="font-size:12px;color:${i.status==='FALTANTE'?'#c00':'#b26a00'};font-weight:700;margin:2px 0 4px">${i.status==='FALTANTE'?'FALTA '+(-i.dif):'SOBRA '+i.dif}</div>
+ <select class="dvs" data-c="${esc(i.codigo)}" style="padding:8px;font-size:14px;width:100%"><option value="">Tipo de error…</option>${r.listas.tipoError.map(t=>`<option${t===i.tipo?' selected':''}>${esc(t)}</option>`).join('')}</select></div>`).join('')}
 async function guardarCom(){const r=document.querySelector('input[name=cm]:checked');if(!r)return toast('Seleccione un comentario');
- await g('guardarComentario',0,S.cur.fase,r.value+($('ctxt').value?' - '+$('ctxt').value:''));cerrar();toast('Comentario guardado · al terminar de acomodar pulse FIN DEL MODULADO',3800)}
+ await g('guardarComentario',0,S.cur.fase,r.value+($('ctxt').value?' - '+$('ctxt').value:''));
+ const dv=[...document.querySelectorAll('.dvs')].filter(x=>x.value).map(x=>({codigo:x.dataset.c,tipo:x.value}));if(dv.length)await g('guardarDifViaje',S.cur.fase,S.cur.fo,dv,(window.platYo&&platYo())||'');cerrar();toast('Comentario guardado · al terminar de acomodar pulse FIN DEL MODULADO',3800)}
 </script>
 <script>
 (function(){
@@ -514,8 +522,9 @@ const pkcls=f=>f.pk==='CONFIRMADA'?'C':f.pk==='EN CURSO'?'E':f.pk==='SIN PICKING
 const PKT={C:['c','PICKING COMPLETO'],E:['e','PICKING INCOMPLETO'],S:['n','SOLO ENTREGA'],X:['x','FUERA DE DRIVE']};
 function setTab(t,q){tab=t;['C','P','N'].forEach(k=>$('at'+k).classList.toggle('on',k===t));if(!q)pintar()}
 function setPk(p){pk=p;pintar()}
-async function cargar(){if(D.length){google.script.run.withSuccessHandler(r=>{if(r){D=r;pintar()}}).withFailureHandler(()=>{}).adminFases(T);return}
- const r=await call('Leyendo las hojas…','adminFases');if(r){D=r;pintar()}}
+async function cargar(){if(!D.length&&window.platCache){const c0=platCache('adminFases');if(c0){D=c0;pintar()}}
+ if(D.length){google.script.run.withSuccessHandler(r=>{if(r){D=r;if(window.platCacheSet)platCacheSet('adminFases',r);pintar()}}).withFailureHandler(()=>{}).adminFases(T);return}
+ const r=await call('Leyendo las hojas…','adminFases');if(r){D=r;if(window.platCacheSet)platCacheSet('adminFases',r);pintar()}}
 function pintar(){
  ['T','S','E','C'].forEach(k=>$('ap'+k).classList.toggle('on',k===pk));
  barDia('A');

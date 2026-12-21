@@ -73,3 +73,4 @@ button,input,select,textarea{font:inherit}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chip{border:2px solid #c3cbd9;background:#fff;border-radius:20px;padding:6px 12px;cursor:pointer;font-weight:600;color:#334}.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .sello{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:700;margin:1px 0}.sello.ok{background:#dff5e3;color:#14702a}.sello.bad{background:#fde1e1;color:#a11616}.sello.aviso{background:#fff0cf;color:#8a5a00}.sello.gris{background:#e8ecf3;color:#445}
 .rojo-t{color:#a11616}
+.peq-s{padding:5px 6px!important;font-size:12px!important;min-width:120px;border-width:1px!important}

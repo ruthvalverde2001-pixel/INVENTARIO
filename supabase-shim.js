@@ -3,6 +3,10 @@
 (function () {
   // Sesión de la plataforma (se define aquí, antes de que la app haga sus primeras llamadas)
   window.PLAT_TOKEN = function () { try { return ((window.parent && window.parent !== window ? window.parent.PLAT_SES : null) || {}).token || ''; } catch (e) { return ''; } };
+  // Última lista vista (solo en memoria de la plataforma): la pantalla la muestra al instante y luego se actualiza
+  window.platCache = function (k) { try { var c = window.parent.PLAT_SES && window.parent.PLAT_SES.cache; return c && c[k] || null; } catch (e) { return null; } };
+  window.platCacheSet = function (k, v) { try { var s = window.parent.PLAT_SES; if (s) (s.cache = s.cache || {})[k] = v; } catch (e) {} };
+  window.platYo = function () { try { return window.parent.PLAT_SES.yo.nombre || ''; } catch (e) { return ''; } };
   var SIN_SESION = !window.PLAT_TOKEN();
   if (SIN_SESION) { try { (window.top || window).location.replace('index.html'); } catch (e) {} }   // abierta suelta (o tras recargar): volver a la plataforma a ingresar
   function llamar(fn, args) {

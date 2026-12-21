@@ -16,7 +16,7 @@
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, args, token: SES ? SES.token : '' }) });
     const j = await r.json().catch(() => { throw new Error('Respuesta inválida del servidor (' + r.status + ')'); });
     if (!j.ok) { if (/^Sesión/.test(j.error || '')) { guardar(null); mostrarLogin(); } throw new Error(j.error || 'Error del servidor'); }
-    return j.result;
+    api.ms = j.ms; return j.result;
   }
   const T = () => SES.token;
 
@@ -52,7 +52,7 @@
     const a = (h, t, cl) => '<a href="#' + h + '" class="' + (cl || '') + (r === h ? ' on' : '') + '">' + t + '</a>';
     it.push(a('inicio', '🏠 Inicio'));
     MODULOS.forEach(m => { it.push(a(m.id, m.icono + ' ' + m.nombre)); appsDe(m).forEach(ap => it.push(ap.url ? a('app/' + ap.id, ap.nombre, 'sub') : '<a class="sub off">' + E(ap.nombre) + ' (pronto)</a>')); });
-    if (SES.yo.rol === 'admin' || SES.yo.rol === 'asistente') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('cargas', '📋 Cargas por fase')); }
+    if (SES.yo.rol === 'admin' || SES.yo.rol === 'asistente') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('cargas', '📋 Cargas por fase')); it.push(a('reporte', '📊 Reporte de diferencias')); }
     if (SES.yo.rol === 'admin') { it.push(a('personas', '👥 Personas')); it.push(a('ajustes', '⚙️ Ajustes')); }
     q('#menu').innerHTML = it.join('');
   }
@@ -65,6 +65,7 @@
     const r = location.hash.replace(/^#/, '') || 'inicio';
     if (r.indexOf('app/') === 0) return vistaApp(r.slice(4));
     if (r === 'cargas' && SES.yo.rol !== 'validador') return vistaCargas();
+    if (r === 'reporte' && SES.yo.rol !== 'validador') return vistaReporte();
     if (r === 'personas' && SES.yo.rol === 'admin') return vistaPersonas();
     if (r === 'ajustes' && SES.yo.rol === 'admin') return vistaAjustes();
     const m = MODULOS.find(x => x.id === r); if (m) return vistaModulo(m);
@@ -163,22 +164,76 @@
     fo.onclick = e => { if (e.target === fo || e.target.tagName === 'BUTTON') fo.remove(); }; document.body.appendChild(fo);
   }
 
+
+  /* ---------- reporte de diferencias (administradora y asistente) ---------- */
+  const iso = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  const COLS = [['MES', 'mes', 12, 'r'], ['SEMANA', 'semana', 12, 'r'], ['FECHA', 'fecha', 12, 'r'], ['FO', 'fo', 13, 'r'], ['FASE', 'fase', 13, 'r'], ['SUPERVISOR', 'supervisor', 16, 'n'], ['AUDITOR', 'auditor', 14, 'n'], ['ÁREA', 'area', 12, 'n'],
+    ['USUARIO', 'usuario', 14, 'n'], ['COLABORADOR', 'colaborador', 28, 'n'], ['CÓDIGO', 'codigo', 11, 'n'], ['DESCRIPCIÓN', 'desc', 42, 'n'], ['CANTIDAD', 'cant', 10, 'n'], ['UM', 'uma', 6, 'n'],
+    ['STATUS', 'status', 12, 'r'], ['VALOR NETO', 'valor', 14, 'r'], ['ABS', 'abs', 14, 'r'], ['TIPO DE ERROR', 'tipo', 22, 'g'], ['REPORTADO', 'reportado', 16, 'g'], ['ACCIÓN', 'accion', 30, 'g']];
+  const cargarLib = () => window.ExcelJS ? Promise.resolve() : new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; s.onload = ok; s.onerror = () => ko(new Error('No se pudo cargar el generador de Excel')); document.head.appendChild(s); });
+  async function descargarExcel(filas, nombre) {
+    try { await cargarLib(); } catch (e) { return descargarCsv(filas, nombre); }
+    const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('DIFERENCIAS', { views: [{ state: 'frozen', ySplit: 4 }] }), n = COLS.length;
+    ws.mergeCells(2, 1, 2, n); const t = ws.getCell(2, 1); t.value = 'DIFERENCIAS DE RASTREOS - OUTBOUND'; t.font = { bold: true, size: 14 }; t.alignment = { horizontal: 'center' };
+    const FC = { r: 'FFC00000', n: 'FF0B1F5C', g: 'FF00A651' };
+    COLS.forEach((c, i) => { const h = ws.getCell(4, i + 1); h.value = c[0]; h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: FC[c[3]] } }; h.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; ws.getColumn(i + 1).width = c[2]; });
+    filas.forEach((f, r) => { COLS.forEach((c, i) => { const cell = ws.getCell(5 + r, i + 1); let v = f[c[1]]; if (c[1] === 'fo' || c[1] === 'fase' || c[1] === 'codigo') { const x = Number(v); v = isNaN(x) ? v : x; } cell.value = v; cell.border = { bottom: { style: 'hair', color: { argb: 'FFBBBBBB' } } };
+      if (c[1] === 'valor' || c[1] === 'abs') { cell.numFmt = '"S/" #,##0.00;[Red]-"S/" #,##0.00'; cell.alignment = { horizontal: 'right' }; }
+      if (c[1] === 'status') { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: f.status === 'FALTANTE' ? 'FFFFC7CE' : 'FFFFEB9C' } }; cell.alignment = { horizontal: 'center' }; } }); });
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: n } };
+    const buf = await wb.xlsx.writeBuffer(); bajar(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nombre + '.xlsx');
+  }
+  function descargarCsv(filas, nombre) {
+    const q2 = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    bajar(new Blob(['\ufeff' + [COLS.map(c => q2(c[0])).join(';')].concat(filas.map(f => COLS.map(c => q2(f[c[1]])).join(';'))).join('\r\n')], { type: 'text/csv' }), nombre + '.csv'); toast('No cargó el generador de Excel: se bajó en CSV (ábrelo con Excel).');
+  }
+  function bajar(blob, nombre) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+  async function vistaReporte() {
+    const c = cont(), tit = cab(' / Reporte de diferencias', 'Reporte de diferencias', 'Faltantes y sobrantes de los viajes cerrados, atribuidos al colaborador por HU y valorizados con el precio de MARA. Completa área, reportado y acción y descarga el Excel.');
+    const hoy = new Date(), ini = new Date(hoy.getTime() - 6 * 86400000); let D = null;
+    c.innerHTML = tit + '<div class="tarjeta"><div class="barra"><div><label class="etq">Desde</label><input type="date" class="campo" id="rp-d" value="' + iso(ini) + '"></div><div><label class="etq">Hasta</label><input type="date" class="campo" id="rp-h" value="' + iso(hoy) + '"></div>' +
+      '<button class="btn" id="rp-go" style="align-self:flex-end">Generar</button><button class="btn gris" id="rp-xls" style="align-self:flex-end" disabled>⬇ Descargar Excel</button></div><div id="rp-res"></div></div><div style="overflow-x:auto"><table class="tabla" id="rp-tabla"></table></div>';
+    const sel = (lista, val, k, i, vacio) => '<select class="campo peq-s" data-k="' + k + '" data-i="' + i + '">' + (vacio ? '<option value="">—</option>' : '') + lista.concat(val && lista.indexOf(val) < 0 ? [val] : []).map(x => '<option' + (x === val ? ' selected' : '') + '>' + E(x) + '</option>').join('') + '</select>';
+    const pintar = () => {
+      const F = D.filas, tot = F.reduce((a, f) => { a[f.valor < 0 ? 'f' : 's'] += f.valor; return a; }, { f: 0, s: 0 }), m = x => 'S/ ' + x.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      q('#rp-res').innerHTML = '<div class="etq" style="text-transform:none;margin-top:8px"><b>' + F.length + '</b> diferencias en <b>' + D.fos + '</b> FO · faltante <b class="rojo-t">' + m(Math.abs(tot.f)) + '</b> · sobrante <b>' + m(tot.s) + '</b></div>' + D.avisos.map(a => '<div class="res bad" style="display:block;margin-top:6px">⚠ ' + E(a) + '</div>').join('');
+      q('#rp-xls').disabled = !F.length; const L = D.listas;
+      q('#rp-tabla').innerHTML = '<tr><th>Fecha</th><th>FO</th><th>Fase</th><th>Código</th><th>Cant.</th><th>Status</th><th>Valor</th><th>Colaborador</th><th>Supervisor</th><th>Área</th><th>Tipo de error</th><th>Reportado</th><th>Acción</th></tr>' +
+        (F.length ? F.map((f, i) => '<tr><td>' + E(f.fecha) + '</td><td>' + E(f.fo) + '</td><td>' + E(f.fase) + '</td><td><b>' + E(f.codigo) + '</b><br><small>' + E(f.desc) + '</small></td><td>' + f.cant + ' ' + E(f.uma) + '</td><td><span class="sello ' + (f.status === 'FALTANTE' ? 'bad' : 'aviso') + '">' + E(f.status) + '</span></td><td>' + (f.precio ? 'S/ ' + f.valor.toFixed(2) : '<small>sin precio</small>') + '</td>' +
+          '<td>' + E(f.colaborador || f.usuario || '—') + '</td><td>' + E(f.supervisor) + '</td><td>' + sel(L.area, f.area, 'area', i) + '</td><td>' + sel(L.tipoError, f.tipo, 'tipo_error', i) + '</td><td>' + sel(L.reportado, f.reportado, 'reportado', i, 1) + '</td><td>' + sel(L.accion, f.accion, 'accion', i, 1) + '</td></tr>').join('') : '<tr><td colspan="13" style="text-align:center;padding:18px">Sin diferencias en este rango</td></tr>');
+      q('#rp-tabla').querySelectorAll('select').forEach(sl => sl.onchange = async () => { const f = D.filas[+sl.dataset.i], k = sl.dataset.k; f[k === 'tipo_error' ? 'tipo' : k] = sl.value;
+        const o = {}; o[k] = sl.value; if (k === 'tipo_error' || k === 'area') { o.tipo_error = f.tipo; o.area = f.area; }
+        try { await api('adminDifGuardar', T(), f.fase, f.fo, f.codigo, o); sl.style.outline = '2px solid #2e9e4f'; setTimeout(() => sl.style.outline = '', 900); } catch (e) { alert(e.message); } });
+    };
+    q('#rp-go').onclick = async () => { const b = q('#rp-go'); b.disabled = true; q('#rp-res').innerHTML = '<p class="etq">Armando el reporte…</p>';
+      try { D = await api('adminReporteDif', T(), q('#rp-d').value, q('#rp-h').value); pintar(); } catch (e) { q('#rp-res').innerHTML = '<div class="res bad" style="display:block">' + E(e.message) + '</div>'; } finally { b.disabled = false; } };
+    q('#rp-xls').onclick = () => { if (D && D.filas.length) descargarExcel(D.filas, 'Diferencias ' + q('#rp-d').value + ' a ' + q('#rp-h').value); };
+    q('#rp-go').click();
+  }
+
   /* ---------- ajustes (solo administradora) ---------- */
   async function vistaAjustes() {
     const c = cont(); let cfg = {};
     c.innerHTML = cab(' / Ajustes', 'Ajustes', 'Conexión con el Drive de Despacho.') + '<p class="etq">Cargando…</p>';
-    try { cfg = await api('platConfigGet', T()); } catch (e) { cfg = {}; }
+    let LD = {}; try { cfg = await api('platConfigGet', T()); LD = await api('difListasGet', T()); } catch (e) { cfg = {}; }
     const fh = n => n ? new Date(n).toLocaleString('es-PE') : 'aún no';
     const campo = (id, et, k, ph) => '<label class="etq">' + et + '</label><input class="campo" id="' + id + '" value="' + E(cfg[k] || '') + '" placeholder="' + ph + '">';
     const ph = 'https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&output=csv';
     c.innerHTML = cab(' / Ajustes', 'Ajustes', 'Conexión con el Drive de Despacho.') +
       '<div class="tarjeta"><div class="ayuda">En Google Sheets: <b>Archivo → Compartir → Publicar en la web</b>, elige <b>una pestaña</b>, formato <b>CSV</b> y copia el enlace. Uno por pestaña. La app se actualiza sola (Drive cada 2 min, MARA cada 6 h) sin hacer esperar a nadie.</div>' +
       campo('aj-l400', 'Enlace CSV de L400 (viajes, FO y fases)', 'DRIVE_CSV_L400', ph) + campo('aj-din', 'Enlace CSV de DINAMICA (canales, cono y status)', 'DRIVE_CSV_DINAMICA', ph) + campo('aj-mara', 'Enlace CSV de MARA (maestro de códigos)', 'DRIVE_CSV_MARA', ph) +
-      '<div class="barra"><button class="btn" id="aj-guardar">Guardar enlaces</button><button class="btn gris" id="aj-sync">🔄 Sincronizar ahora</button></div>' +
+      '<div class="barra"><button class="btn" id="aj-guardar">Guardar enlaces</button><button class="btn gris" id="aj-sync">🔄 Sincronizar ahora</button><button class="btn gris" id="aj-med">⏱ Medir velocidad</button></div>' +
       '<div class="etq" style="text-transform:none;font-weight:400">Última sincronización del Drive: ' + E(fh(cfg.ultima_sync)) + ' · MARA: ' + E(fh(cfg.mara_sync)) + '</div>' +
-      (cfg.error ? '<div class="res bad">⚠ Último error: ' + E(cfg.error) + '</div>' : '') + '<div class="res" id="aj-res2"></div></div>';
+      (cfg.error ? '<div class="res bad">⚠ Último error: ' + E(cfg.error) + '</div>' : '') + '<div class="res" id="aj-res2"></div></div>' +
+      '<div class="tarjeta"><h3 style="margin:0 0 4px">Listas del reporte de diferencias</h3><div class="ayuda">Una opción por línea. Las usan el validador (tipo de error) y la asistente (área, reportado, acción). Para valorizar, agrega a la hoja <b>MARA</b> una columna <b>PRECIO</b> (precio por la misma unidad de la columna UMA).</div>' +
+      [['LISTA_TIPO_ERROR', 'Tipos de error'], ['LISTA_AREA', 'Áreas'], ['LISTA_REPORTADO', 'Reportado a'], ['LISTA_ACCION', 'Acciones']].map(x => '<label class="etq">' + x[1] + '</label><textarea class="campo" rows="5" id="ls-' + x[0] + '">' + E(LD[x[0]] || '') + '</textarea>').join('') +
+      '<div class="barra"><button class="btn" id="ls-guardar">Guardar listas</button></div><div class="res" id="ls-res"></div></div>';
     const datos = () => ({ DRIVE_CSV_L400: q('#aj-l400').value, DRIVE_CSV_DINAMICA: q('#aj-din').value, DRIVE_CSV_MARA: q('#aj-mara').value });
     q('#aj-guardar').onclick = async () => { const r = q('#aj-res2'); try { await api('platConfigSet', T(), datos()); r.className = 'res ok'; r.textContent = 'Enlaces guardados ✔ (pulsa «Sincronizar ahora» para traer los datos)'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
+    q('#ls-guardar').onclick = async () => { const r = q('#ls-res'), o = {}; ['LISTA_TIPO_ERROR', 'LISTA_AREA', 'LISTA_REPORTADO', 'LISTA_ACCION'].forEach(k => o[k] = q('#ls-' + k).value);
+      try { await api('difListasSet', T(), o); r.className = 'res ok'; r.textContent = 'Listas guardadas ✔'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
+    q('#aj-med').onclick = async () => { const r = q('#aj-res2'); r.className = 'res'; r.textContent = 'Midiendo…'; try { const o = []; for (let i = 0; i < 3; i++) { const t0 = performance.now(); await api('adminFases', T()); o.push([Math.round(performance.now() - t0), api.ms]); }
+      r.className = 'res ok'; r.innerHTML = o.map((x, i) => 'Prueba ' + (i + 1) + ': total <b>' + x[0] + ' ms</b> · servidor <b>' + (x[1] == null ? 'n/d' : x[1] + ' ms') + '</b>' + (x[1] == null ? '' : ' · red/arranque ' + (x[0] - x[1]) + ' ms')).join('<br>') + '<br><small>Si «servidor» es alto, hay que optimizar consultas; si «red/arranque» es alto, es la región o el arranque en frío de la función.</small>'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
     q('#aj-sync').onclick = async () => { const r = q('#aj-res2'); r.className = 'res'; r.textContent = 'Sincronizando…'; try { await api('platConfigSet', T(), datos()); const x = await api('adminSyncDrive', T()); r.className = 'res ok'; r.textContent = x.msg; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
   }
 

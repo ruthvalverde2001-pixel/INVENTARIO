@@ -32,3 +32,10 @@ variar); el FO sale de la fase vía Drive.
 - **Pendientes**: solo entran del Drive las fases con STATUS *CONFIRMADA* o *EN PROCESO* (el FO sale de L400). Las fases históricas vacías se limpian solas en la siguiente sincronización.
 - **Cargas por fase** (administradora y asistente): qué se cargó de cada fase (entregas, picking, coincidencia de códigos) con detalle por código.
 - **Seguridad**: la sesión vive solo en memoria; al recargar la página se pide ingresar de nuevo.
+
+## Reporte de diferencias
+- Menú **Reporte de diferencias** (administradora y asistente): faltantes/sobrantes de los viajes cerrados en un rango de fechas, atribuidos al colaborador por HU, con supervisor, auditor, valor (precio de MARA) y descarga a **Excel**.
+- El validador marca el **tipo de error** de cada diferencia al comentar el viaje cerrado; la asistente completa **área, reportado y acción**.
+- Agrega a la hoja MARA una columna **PRECIO** (precio por la misma unidad de la columna UMA). Las listas de opciones se editan en Ajustes.
+- Requiere la migración `20260105000000_diferencias.sql` (se aplica con «Desplegar Supabase»).
+- Ajustes → **Medir velocidad** muestra cuánto tarda el servidor y cuánto la red.

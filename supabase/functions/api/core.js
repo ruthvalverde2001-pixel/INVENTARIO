@@ -79,10 +79,10 @@ function pickUsr_(pk, fase, cod, hu) {
   const n = Object.keys(u); return n.length ? n.join(', ') + ' (por ' + por + ')' : '';
 }
 
-async function pickStats_() {
+async function pickStats_() {          // sumas en la base de datos (no se traen las filas)
   const m = {};
-  (await leerPick_()).forEach(r => { const fa = clean(r[0]), st = String(r[3]).trim().toUpperCase(); if (!fa || st === 'A') return;
-    const o = m[fa] = m[fa] || { tar: 0, ab: 0, fo: '' }; o.tar++; if (st !== 'C') o.ab++; if (!o.fo && clean(r[19])) o.fo = clean(r[19]); });
+  (await db.q("select fase, count(*)::int tar, count(*) filter (where upper(trim(coalesce(status,'')))<>'C')::int ab, max(nullif(trim(coalesce(fo,'')),'')) fo from picking where coalesce(fase,'')<>'' and upper(trim(coalesce(status,'')))<>'A' group by fase"))
+    .forEach(r => { const fa = clean(r.fase); if (fa) m[fa] = { tar: r.tar, ab: r.ab, fo: r.fo ? clean(r.fo) : '' }; });
   return m;
 }
 
@@ -98,10 +98,10 @@ async function leerDin_() {
 
 async function getFOs() {
   await driveAuto_();
-  const [din, pk, cn, LIM, REGS, st, fp] = await Promise.all([leerDin_(), pickStats_(), canal_(), limMap_(), leerRegistros_(), T_STOCK(), foPorFase_()]);
+  const [din, pk, cn, LIM, REGS, st, fp] = await Promise.all([leerDin_(), pickStats_(), canal_(), limMap_(), regsAgg_(), stFases_(), foPorFase_()]);
   await syncEstados_(din);
   const PAL = {}, BUL = {};                              // paletas reales (distintas) y bultos por fase, desde REGISTROS
-  REGS.forEach(r => { const fa = clean(r[2]); (PAL[fa] = PAL[fa] || {})[Number(r[5]) || 0] = 1; BUL[fa] = (BUL[fa] || 0) + (Number(r[8]) || 0); });
+  REGS.forEach(r => { const fa = clean(r.fase); PAL[fa] = Number(r.pal) || 0; BUL[fa] = Number(r.bul) || 0; });
   const E = {};
   (await leerEst_()).forEach(r => { E[clean(r[0])] = r; });
   const out = [], vistos = {};
@@ -109,7 +109,7 @@ async function getFOs() {
     const e = E[fa] || [], p = pk[fa], c = cn[fa] || {};
     out.push({ fo: f, fase: fa, sis: sis || c.sis || '', fis: fis || c.fis || '', cono: cono || c.cono || '',
       est: txt_(e[2]) || 'PENDIENTE', val: txt_(e[3]), ini: txt_(e[4]), fin: txt_(e[5]), dia: dia_(e[5]), diaIni: dia_(e[4]), diaAlta: dia_(e[10]), alta: txt_(e[10]),
-      pal: PAL[fa] ? Object.keys(PAL[fa]).length : 0, bul: BUL[fa] || 0, lim: LIM[clean(f)] || 0,
+      pal: PAL[fa] || 0, bul: BUL[fa] || 0, lim: LIM[clean(f)] || 0,
       finMod: txt_(e[16]), modPor: txt_(e[17]), modAj: txt_(e[18]), tVal: (e[19] === '' || e[19] == null) ? '' : Number(e[19]), tMod: (e[20] === '' || e[20] == null) ? '' : Number(e[20]),
       pk: p ? (p.ab ? 'EN CURSO' : 'CONFIRMADA') : (enHoja ? 'SIN PICKING' : 'FUERA DE HOJAS'), ab: p ? p.ab : 0, tar: p ? p.tar : 0, sinFase: esSF_(fa) });
   };
@@ -566,7 +566,8 @@ const HOJAS_REEMPLAZO = { MONITOR: 'MONITOR', DOCUMENTO: 'DOCUMENTO', CRUCE: 'CR
  *  cols: [columna, función(encabezado normalizado), posición por defecto, 'n' si es numérica] · key: encabezado que marca la fila de títulos */
 const REFERENCIAS = {
   MARA: { tabla: 'mara', cols: [['codigo', x => x.indexOf('CODIGO') === 0, 0], ['descripcion', x => x.indexOf('DESCRIPCION') === 0, 1], ['ean', x => x.indexOf('EAN') === 0, 2], ['uma', x => x === 'UMA', 3],
-    ['cama_x_pqt', x => x.indexOf('CAMA') >= 0 && x.indexOf('PQT') >= 0, 4, 'n'], ['pal_pqt', x => x.indexOf('PAL / PQT') >= 0, 6, 'n']], req: 'codigo' },
+    ['cama_x_pqt', x => x.indexOf('CAMA') >= 0 && x.indexOf('PQT') >= 0, 4, 'n'], ['pal_pqt', x => x.indexOf('PAL / PQT') >= 0, 6, 'n'],
+    ['precio', x => x.indexOf('PRECIO') === 0 || x.indexOf('VALOR') === 0 || x.indexOf('COSTO') === 0, -1, 'n']], req: 'codigo' },
   VALIDADORES: { tabla: 'validadores', cols: [['nombre', x => x.indexOf('VALIDADOR') === 0 || x === 'NOMBRE', 0]], req: 'nombre' },
   PICADORES: { tabla: 'picadores', cols: [['usuario', x => x.indexOf('USUARIO') === 0 || x === 'ID', 0], ['nombre', x => x === 'NOMBRE', 1], ['supervisor', x => x === 'SUPERVISOR', 2]], req: 'usuario' },
   DINAMICA: { tabla: 'dinamica_drive', cols: [['fo_real', x => x === 'FO REAL', 0], ['fase', x => x === 'FASE', 1], ['canal_sistema', x => x === 'CANAL SISTEMA', 2], ['canal_fisico', x => x.indexOf('CANAL FISICO') === 0, 3],
@@ -646,7 +647,7 @@ async function adminBorrarFO(t, fo) {
   await adm_(t); fo = String(fo); let filas = 0;
   await db.tx(async d => {
     await lock_(d);
-    for (const tb of ['registros', 'estados', 'resultados', 'comentarios_codigo', 'ajustes']) filas += (await d.q(`delete from ${tb} where fo=$1 returning 1 as x`, [fo])).length;
+    for (const tb of ['registros', 'estados', 'resultados', 'comentarios_codigo', 'ajustes', 'diferencias_info']) filas += (await d.q(`delete from ${tb} where fo=$1 returning 1 as x`, [fo])).length;
   });
   return { filas };
 }
@@ -970,7 +971,7 @@ async function auditERI_(fo, cr, canal, U, out, avisos) {
   rows.sort((a, b) => String(a.fase).localeCompare(String(b.fase)) || String(a.hu).localeCompare(String(b.hu)) || String(a.codigo).localeCompare(String(b.codigo))).forEach(r => {
     const R = r.por ? resp_(r.por, r.hora, U) : { nombre: '', grupo: '' }, cn = canal[String(r.fase)] || {};
     out.push({ k: fo + '|' + r.fase + '|' + r.hu, fecha: r.fecha, fase: r.fase, hu: r.hu, codigo: r.codigo, desc: r.desc, status: r.status, tipo: r.par ? 'CODIGO X OTRO' : 'ERROR DE PICKING',
-      sistema: cn.fis || cn.sis || '', encontrado: '', resp: R.nombre, grupo: R.grupo, accion: '', dif: r.dif, fo });
+      sistema: cn.fis || cn.sis || '', encontrado: '', resp: R.nombre, grupo: R.grupo, accion: '', dif: r.dif, fo, por: r.por || '' });
   });
 }
 /** Cruce de una o varias FO para el administrador. Devuelve filas de STATUS HU y STATUS ERI_ERU. */
@@ -1340,8 +1341,81 @@ async function adminFaseDetalle(t, fase) {
   return { fase, entregas: E.map(e => ({ entrega: clean(e.entrega), lin: e.lin, cods: e.cods, auto: !!e.auto })), codigos: cods, tareas: P.length, anuladas: P.filter(r => String(r.status || '').trim().toUpperCase() === 'A').length };
 }
 
+/* Lecturas ligeras para la lista (getFOs): resúmenes calculados en la base, sin traer filas. */
+const regsAgg_ = () => db.q("select fase, count(distinct coalesce(paleta,0))::int pal, coalesce(sum(cantidad),0) bul from registros where coalesce(fase,'')<>'' and coalesce(codigo,'')<>'' group by fase");
+const stFases_ = async () => ({ k: { mat: 0, fo: 1, fase: 2 }, rows: (await db.q("select distinct fo, fase from stock_entregas where coalesce(material,'')<>''")).map(r => ['x', r.fo, r.fase]) });
+
+/* ====================== DIFERENCIAS: tipo de error, reportado, acción y reporte ======================
+ *  El validador marca el TIPO DE ERROR de cada diferencia al cerrar el viaje. La asistente / administradora completan
+ *  ÁREA, REPORTADO y ACCIÓN y descargan el reporte en Excel (valorizado con el precio de MARA). */
+const LISTAS_DEF_ = {
+  LISTA_TIPO_ERROR: ['Error de Picking', 'Error de Validación', 'Error de Extracción', 'Confusión de canal', 'Confusión de código', 'Paletizado (planta)', 'Error de Modulado', 'Producto dañado', 'Otro'],
+  LISTA_AREA: ['Picking', 'Modulado', 'Extracción'],
+  LISTA_REPORTADO: ['Analista', 'Asis. Despacho', 'Supervisor'],
+  LISTA_ACCION: ['Se retiró la mercadería', 'Se repuso la mercadería', 'Se movió de canal', 'Se conserva con el validador', 'Otra'],
+};
+async function listasDif_() {
+  const o = {}; for (const k of Object.keys(LISTAS_DEF_)) { const v = await cfg_(k); const L = String(v || '').split('\n').map(x => x.trim()).filter(Boolean); o[k] = L.length ? L : LISTAS_DEF_[k]; }
+  return { tipoError: o.LISTA_TIPO_ERROR, area: o.LISTA_AREA, reportado: o.LISTA_REPORTADO, accion: o.LISTA_ACCION };
+}
+const getListasDif = () => listasDif_();
+async function difListasGet(t) { await soloAdmin_(t); const L = await listasDif_(); return { LISTA_TIPO_ERROR: L.tipoError.join('\n'), LISTA_AREA: L.area.join('\n'), LISTA_REPORTADO: L.reportado.join('\n'), LISTA_ACCION: L.accion.join('\n') }; }
+async function difListasSet(t, o) {
+  await soloAdmin_(t);
+  for (const k of Object.keys(LISTAS_DEF_)) if (o && k in o) await db.q('insert into config(clave,valor) values($1,$2) on conflict (clave) do update set valor=excluded.valor', [k, String(o[k] || '').trim()]);
+  return { ok: true };
+}
+const INFO_COLS_ = ['area', 'tipo_error', 'detalle', 'reportado', 'accion'];
+async function difGuardar_(fase, fo, codigo, c, quien, esAdm) {
+  const cols = INFO_COLS_.filter(k => c && k in c && (esAdm || k === 'tipo_error' || k === 'detalle')), who = esAdm ? 'adm' : 'val';
+  const vals = cols.map(k => String(c[k] == null ? '' : c[k]).trim().slice(0, 300));
+  const all = ['fase', 'codigo', 'fo'].concat(cols, [who + '_usuario', who + '_fecha']), par = [String(fase), String(codigo), String(fo || '')].concat(vals, [String(quien || ''), now()]);
+  await db.q('insert into diferencias_info (' + all.join(',') + ') values (' + all.map((_, i) => '$' + (i + 1)).join(',') + ') on conflict (fase,codigo) do update set ' + all.slice(2).map(k => k + '=excluded.' + k).join(','), par);
+}
+/** Diferencias de una fase cerrada (para que el validador marque el tipo de error) */
+async function getDifViaje(fase, fo) {
+  const d = await getAcumulado(String(fase), String(fo)), inf = {};
+  (await db.q('select codigo, tipo_error, detalle from diferencias_info where fase=$1', [String(fase)])).forEach(r => { inf[clean(r.codigo)] = r; });
+  const items = d.vf.map(a => { const st = a.status === 'PENDIENTE' ? 'FALTANTE' : a.status; return { codigo: a.codigo, desc: a.desc, status: st, dif: a.reg - a.esp, esp: a.esp, reg: a.reg }; })
+    .filter(a => (a.status === 'FALTANTE' || a.status === 'SOBRANTE') && a.dif !== 0)
+    .map(a => ({ ...a, tipo: (inf[clean(a.codigo)] || {}).tipo_error || '', detalle: (inf[clean(a.codigo)] || {}).detalle || '' }));
+  return { items, listas: await listasDif_() };
+}
+async function guardarDifViaje(fase, fo, filas, usuario) {
+  for (const f of (Array.isArray(filas) ? filas : [])) if (f && f.codigo) await difGuardar_(fase, fo, f.codigo, { tipo_error: f.tipo, detalle: f.detalle }, usuario, false);
+  return true;
+}
+async function adminDifGuardar(t, fase, fo, codigo, campos) { const s = await adm_(t); await difGuardar_(fase, fo, codigo, campos, s.usuario, true); return true; }
+
+const MESES_ = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+const semanaISO_ = iso => { const [y, m, d] = iso.split('-').map(Number), dt = new Date(Date.UTC(y, m - 1, d)), n = dt.getUTCDay() || 7; dt.setUTCDate(dt.getUTCDate() + 4 - n);
+  return Math.ceil(((dt - Date.UTC(dt.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7); };
+/** Reporte de diferencias de los viajes CERRADOS entre dos días (yyyy-mm-dd). Cada fila = un faltante/sobrante atribuido al colaborador por HU. */
+async function adminReporteDif(t, desde, hasta) {
+  await adm_(t); desde = String(desde || ''); hasta = String(hasta || desde);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new Error('Indique las fechas (desde / hasta).');
+  const est = (await db.q("select fase, fo, validador, f_y_h_fin from estados where estado='CERRADO' and coalesce(fo,'')<>''")).filter(e => { const d = dia_(e.f_y_h_fin); return d && d >= desde && d <= hasta; });
+  const fos = [...new Set(est.map(e => clean(e.fo)))], valDe = {}, finDe = {}; est.forEach(e => { valDe[clean(e.fase)] = txt_(e.validador); finDe[clean(e.fase)] = dia_(e.f_y_h_fin); });
+  if (!fos.length) return { filas: [], fos: 0, avisos: ['No hay viajes cerrados en ese rango.'], listas: await listasDif_() };
+  const aud = await adminAuditoria(t, fos), U = await usuMap_();
+  const mara = {}; (await db.q('select codigo, uma, precio from mara')).forEach(r => { mara[clean(r.codigo)] = r; });
+  const inf = {}; (await db.q('select * from diferencias_info where fo = any($1::text[])', [fos])).forEach(r => { inf[clean(r.fase) + '|' + clean(r.codigo)] = r; });
+  const r2 = n => Math.round(n * 100) / 100, filas = aud.eri.map(r => {
+    const fase = clean(r.fase), cod = clean(r.codigo), i = inf[fase + '|' + cod] || {}, m = mara[cod] || {}, precio = Number(m.precio) || 0;
+    const iso = dia_(r.fecha) || finDe[fase] || desde, [y, mo, dd] = iso.split('-'), u0 = String(r.por || '').split(',')[0].trim().toUpperCase(), L = U[u0] || [];
+    const auto = r.tipo === 'CODIGO X OTRO' ? 'Confusión de código' : 'Error de Picking', val = r2((Number(r.dif) || 0) * precio);
+    return { key: fase + '|' + cod, fase, fo: clean(r.fo), codigo: cod, desc: r.desc, hu: r.hu, mes: MESES_[+mo - 1] || '', semana: 'SEMANA ' + semanaISO_(iso), fecha: dd + '/' + mo + '/' + y,
+      supervisor: (L[0] && L[0].sup) || '', auditor: valDe[fase] || '', area: i.area || 'Picking', usuario: String(r.por || '').trim(), colaborador: r.resp || '',
+      cant: Math.abs(Number(r.dif) || 0), uma: String(m.uma || '').trim(), status: r.status, precio, valor: val, abs: Math.abs(val),
+      tipo: i.tipo_error || auto, tipoAuto: !i.tipo_error, detalle: i.detalle || '', reportado: i.reportado || '', accion: i.accion || '' };
+  }).sort((a, b) => a.fecha.split('/').reverse().join('').localeCompare(b.fecha.split('/').reverse().join('')) || a.fo.localeCompare(b.fo) || a.fase.localeCompare(b.fase));
+  const sinPrecio = [...new Set(filas.filter(f => !f.precio).map(f => f.codigo))];
+  if (sinPrecio.length) aud.avisos.push(sinPrecio.length + ' códigos sin precio en MARA (columna PRECIO/VALOR): valor 0.');
+  return { filas, fos: fos.length, avisos: aud.avisos, listas: await listasDif_() };
+}
+
 /* ====================== API (lo que antes se llamaba con google.script.run) ====================== */
 export const API = { getValidadores, getMara, buscarCodigo, getFOs, iniciar, guardarPaleta, getAcumulado, finalizar, reabrirFase, guardarComentario, guardarComCod, finModulado, getCruceHU,
   adminLogin, adminFases, adminSugerirFO, adminAsignarFO, adminCerrar, adminReabrir, adminRegistros, adminGuardarPaleta, adminCargar, adminBorrarFO, adminAjustes, adminFinModulado,
-  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas, adminCargasFase, adminFaseDetalle,
+  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas, adminCargasFase, adminFaseDetalle, getListasDif, difListasGet, difListasSet, getDifViaje, guardarDifViaje, adminDifGuardar, adminReporteDif,
   authEstado, authCrearPrimera, authLogin, authYo, cuentasListar, cuentasGuardar, cuentasLote, cuentasEliminar, platConfigGet, platConfigSet };

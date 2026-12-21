@@ -19,13 +19,15 @@ const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { ...cor
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  const t0 = Date.now();
   try {
     const { fn, args, token } = await req.json();
     if (!Object.prototype.hasOwnProperty.call(API, fn)) throw new Error('Función desconocida: ' + fn);
     if (!PUBLICAS.has(fn)) await verificar(token);
     // deno-lint-ignore no-explicit-any
     const result = await (API as any)[fn](...(Array.isArray(args) ? args : []));
-    return json({ ok: true, result: result === undefined ? null : result });
+    const ms = Date.now() - t0; if (ms > 1500) console.log('lento', fn, ms + 'ms');
+    return json({ ok: true, result: result === undefined ? null : result, ms });
   } catch (e) {
     console.error(e);
     return json({ ok: false, error: (e as Error).message || String(e) });
