@@ -90,7 +90,7 @@ async function leerDin_() {
   const t = await T_DIN(), k = t.k, out = []; let fo = '';
   t.rows.forEach(r => {
     if (txt_(r[k.fo]) !== '') fo = clean(r[k.fo]);
-    if (txt_(r[k.fase]) === '' || txt_(r[k.stock]) !== 'Encontrado') return;   // solo FO con stock cargado
+    if (txt_(r[k.fase]) === '') return;   // se listan todas las fases del Drive, tengan o no picking/entregas
     out.push({ fase: clean(r[k.fase]), fo, sis: txt_(r[k.sis]), fis: txt_(r[k.fis]), cono: txt_(r[k.cono]) });
   });
   return out;
@@ -98,11 +98,10 @@ async function leerDin_() {
 
 async function getFOs() {
   await driveAuto_();
-  const din = await leerDin_();
+  const [din, pk, cn, LIM, REGS, st, fp] = await Promise.all([leerDin_(), pickStats_(), canal_(), limMap_(), leerRegistros_(), T_STOCK(), foPorFase_()]);
   await syncEstados_(din);
-  const pk = await pickStats_(), cn = await canal_(), LIM = await limMap_();
   const PAL = {}, BUL = {};                              // paletas reales (distintas) y bultos por fase, desde REGISTROS
-  (await leerRegistros_()).forEach(r => { const fa = clean(r[2]); (PAL[fa] = PAL[fa] || {})[Number(r[5]) || 0] = 1; BUL[fa] = (BUL[fa] || 0) + (Number(r[8]) || 0); });
+  REGS.forEach(r => { const fa = clean(r[2]); (PAL[fa] = PAL[fa] || {})[Number(r[5]) || 0] = 1; BUL[fa] = (BUL[fa] || 0) + (Number(r[8]) || 0); });
   const E = {};
   (await leerEst_()).forEach(r => { E[clean(r[0])] = r; });
   const out = [], vistos = {};
@@ -119,10 +118,9 @@ async function getFOs() {
     if (!fase || vistos[fase]) return; vistos[fase] = true; const e = E[fase];
     push(fase, clean(e[1]), txt_(e[7]), txt_(e[8]), false, txt_(e[9]));
   });
-  const fp = await foPorFase_();
   Object.keys(pk).forEach(fa => { if (vistos[fa]) return; vistos[fa] = true; push(fa, fp[fa] || pk[fa].fo || '', '', '', false, ''); });   // en PICKING, aún sin lista
   // ENTREGAS (STOCK ENTREGAS): fases que no vinieron de DINAMICA DRIVE ni de PICKING, y FO cuyas entregas aún no tienen fase
-  const st = await T_STOCK(), a = st.k, sinF = {};
+  const a = st.k, sinF = {};
   st.rows.forEach(r => {
     const f = clean(r[a.fo]), fa = clean(r[a.fase]);
     if (!f || f.charAt(0) === '#' || isNaN(Number(f)) || r[a.mat] === '') return;
@@ -208,15 +206,11 @@ async function syncEstados_(din) {
   if (!din.length) return;
   const V = await leerEst_(), idx = {};
   V.forEach((r, i) => { const fa = clean(r[0]); if (fa) idx[fa] = i; });
-  const hoy = hoyTxt_();
+  const hoy = hoyTxt_(), nuevos = [], visto = {}, cambios = [];
   for (const d of din) {
+    if (visto[d.fase]) continue; visto[d.fase] = true;            // fase repetida en el mismo DRIVE
     const i = idx[d.fase];
-    if (i === -1) continue;                                   // fase repetida en el mismo DRIVE
-    if (i === undefined) {
-      await db.q(`insert into estados (fase,fo,estado,validador,canal_sistema,canal_fisico,cono,alta) values ($1,$2,'PENDIENTE','',$3,$4,$5,$6) on conflict (fase) do nothing`,
-        [String(d.fase), d.fo ? String(d.fo) : '', d.sis || '', d.fis || '', d.cono || '', hoy]);
-      idx[d.fase] = -1; continue;
-    }
+    if (i === undefined) { nuevos.push([String(d.fase), d.fo ? String(d.fo) : '', 'PENDIENTE', '', d.sis || '', d.fis || '', d.cono || '', hoy]); continue; }
     const r = V[i], cerr = txt_(r[2]) === 'CERRADO', o = {};
     const nuevo = (col, v) => { v = String(v || '').trim(); if (!v) return false; const a = txt_(r[col]); return a === '' || (!cerr && a !== v); };
     if (txt_(r[1]) === '' && d.fo) o.fo = String(d.fo);
@@ -224,8 +218,14 @@ async function syncEstados_(din) {
     if (nuevo(8, d.fis)) o.canal_fisico = d.fis;
     if (nuevo(9, d.cono)) o.cono = d.cono;
     if (txt_(r[10]) === '') o.alta = hoy;
-    await upd(db, 'estados', 'fase', String(d.fase), o);
+    if (Object.keys(o).length) cambios.push([String(d.fase), o]);
   }
+  const cols = ['fase', 'fo', 'estado', 'validador', 'canal_sistema', 'canal_fisico', 'cono', 'alta'];
+  for (let i = 0; i < nuevos.length; i += 200) {                  // altas en bloques (antes: una consulta por fase)
+    const parte = nuevos.slice(i, i + 200), ph = parte.map((_, k) => '(' + cols.map((_, c) => '$' + (k * cols.length + c + 1)).join(',') + ')').join(',');
+    await db.q('insert into estados (' + cols.join(',') + ') values ' + ph + ' on conflict (fase) do nothing', parte.flat());
+  }
+  await Promise.all(cambios.map(([fa, o]) => upd(db, 'estados', 'fase', fa, o)));
 }
 /** Paletas / bultos / faltantes / sobrantes / no pertenecen de la fase */
 async function statsEstado_(fase, d) {
@@ -1014,6 +1014,10 @@ async function hashClave_(clave, saltHex) {
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, k, 256);
   return { salt: hex_(salt), hash: hex_(bits) };
 }
+/* La administradora puede ver las contraseñas que asignó: se guardan además cifradas (AES-GCM) con la clave del servidor. */
+async function llaveClave_() { return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('claves:' + await secret_())), 'AES-GCM', false, ['encrypt', 'decrypt']); }
+async function cifrar_(txt) { const iv = crypto.getRandomValues(new Uint8Array(12)); return hex_(iv) + ':' + hex_(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await llaveClave_(), new TextEncoder().encode(txt))); }
+async function descifrar_(s) { try { const [iv, c] = String(s || '').split(':'); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unhex_(iv) }, await llaveClave_(), unhex_(c))); } catch (e) { return null; } }
 const igual_ = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 async function tokenDe_(c) {
   const p = c.usuario + '|' + c.rol + '|' + (Date.now() + SESION_MS);
@@ -1042,11 +1046,11 @@ const claveOk_ = c => { if (String(c || '').length < 6) throw new Error('La cont
 async function authEstado() { return { hayCuentas: (await db.q('select 1 from cuentas limit 1')).length > 0 }; }
 async function authCrearPrimera(usuario, nombre, clave) {
   usuario = usuarioOk_(usuario); clave = claveOk_(clave); nombre = String(nombre || '').trim(); if (!nombre) throw new Error('Escriba su nombre.');
-  const h = await hashClave_(clave);
+  const h = await hashClave_(clave), cif = await cifrar_(clave);
   await db.tx(async d => {
     await lock_(d);
     if ((await d.q('select 1 from cuentas limit 1')).length) throw new Error('Ya existe una cuenta. Pídale a la administradora que cree la suya.');
-    await d.q("insert into cuentas(usuario,nombre,cargo,rol,salt,clave_hash,activo,creado) values($1,$2,'Administradora','admin',$3,$4,true,$5)", [usuario, nombre.toUpperCase(), h.salt, h.hash, now()]);
+    await d.q("insert into cuentas(usuario,nombre,cargo,rol,salt,clave_hash,clave_cifrada,activo,creado) values($1,$2,'Administradora','admin',$3,$4,$5,true,$6)", [usuario, nombre.toUpperCase(), h.salt, h.hash, cif, now()]);
   });
   return authLogin(usuario, clave);
 }
@@ -1068,15 +1072,11 @@ async function authYo(t) {
   if (!r.length || !r[0].activo) throw new Error('Sesión cerrada: la cuenta no está activa.');
   return yo_(r[0]);
 }
-async function cambiarMiClave(t, actual, nueva) {
-  const s = await verificar(t), r = await db.q('select * from cuentas where usuario=$1', [s.usuario]), c = r[0];
-  if (!c || !igual_((await hashClave_(actual || '', c.salt)).hash, c.clave_hash)) throw new Error('La contraseña actual no es correcta.');
-  const h = await hashClave_(claveOk_(nueva)); await db.q('update cuentas set salt=$1, clave_hash=$2 where usuario=$3', [h.salt, h.hash, s.usuario]);
-  return { ok: true };
-}
 async function cuentasListar(t) {
   await soloAdmin_(t);
-  return (await db.q('select usuario,nombre,cargo,rol,activo,creado from cuentas order by case rol when \'admin\' then 0 when \'asistente\' then 1 else 2 end, nombre')).map(c => ({ ...yo_(c), activo: !!c.activo, creado: c.creado }));
+  const rows = await db.q('select usuario,nombre,cargo,rol,activo,creado,clave_cifrada from cuentas order by case rol when \'admin\' then 0 when \'asistente\' then 1 else 2 end, nombre'), out = [];
+  for (const c of rows) out.push({ ...yo_(c), activo: !!c.activo, creado: c.creado, clave: c.clave_cifrada ? await descifrar_(c.clave_cifrada) : null });
+  return out;
 }
 async function ultimoAdmin_(d, usuario) { return (await d.q("select usuario from cuentas where rol='admin' and activo and usuario<>$1", [usuario])).length === 0; }
 async function guardarCuenta_(d, c, yoU) {
@@ -1087,11 +1087,11 @@ async function guardarCuenta_(d, c, yoU) {
     if ((rol !== 'admin' || !activo) && ex.rol === 'admin' && await ultimoAdmin_(d, u)) throw new Error('Debe quedar al menos una administradora activa.');
     if (u === yoU && (rol !== ex.rol || !activo)) throw new Error('No puede cambiar su propio rol ni desactivarse.');
     await d.q('update cuentas set nombre=$1, cargo=$2, rol=$3, activo=$4 where usuario=$5', [nombre, String(c.cargo || '').trim(), rol, activo, u]);
-    if (c.clave) { const h = await hashClave_(claveOk_(c.clave)); await d.q('update cuentas set salt=$1, clave_hash=$2 where usuario=$3', [h.salt, h.hash, u]); }
+    if (c.clave) { const h = await hashClave_(claveOk_(c.clave)); await d.q('update cuentas set salt=$1, clave_hash=$2, clave_cifrada=$3 where usuario=$4', [h.salt, h.hash, await cifrar_(String(c.clave)), u]); }
     return 'actualizada';
   }
   const h = await hashClave_(claveOk_(c.clave));
-  await d.q('insert into cuentas(usuario,nombre,cargo,rol,salt,clave_hash,activo,creado) values($1,$2,$3,$4,$5,$6,$7,$8)', [u, nombre, String(c.cargo || '').trim(), rol, h.salt, h.hash, activo, now()]);
+  await d.q('insert into cuentas(usuario,nombre,cargo,rol,salt,clave_hash,clave_cifrada,activo,creado) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [u, nombre, String(c.cargo || '').trim(), rol, h.salt, h.hash, await cifrar_(String(c.clave)), activo, now()]);
   return 'creada';
 }
 async function cuentasGuardar(t, c) { const s = await soloAdmin_(t); let r; await db.tx(async d => { await lock_(d); r = await guardarCuenta_(d, c || {}, s.usuario); }); return { ok: true, msg: 'Cuenta ' + r + '.' }; }
@@ -1110,17 +1110,18 @@ async function cuentasEliminar(t, usuario) {
 }
 
 /* ---------- ajustes de la plataforma (enlaces del Drive, guardados en la base) ---------- */
-const AJUSTES_ = ['DRIVE_CSV_L400', 'DRIVE_CSV_DINAMICA'];
+const AJUSTES_ = ['DRIVE_CSV_L400', 'DRIVE_CSV_DINAMICA', 'DRIVE_CSV_MARA'];
 async function cfg_(k) { const e = envGet(k); if (e) return e; const r = await db.q('select valor from config where clave=$1', [k]); return r.length ? String(r[0].valor || '') : ''; }
 async function platConfigGet(t) {
   await soloAdmin_(t); const o = {}; for (const k of AJUSTES_) o[k] = await cfg_(k);
-  const s = await db.q("select valor from config where clave='drive_sync'"); o.ultima_sync = s.length ? Number(s[0].valor) : 0; return o;
+  const s = await db.q("select clave, valor from config where clave in ('drive_sync','mara_sync','drive_error')"), m = {}; s.forEach(x => { m[x.clave] = x.valor; });
+  o.ultima_sync = Number(m.drive_sync || 0); o.mara_sync = Number(m.mara_sync || 0); o.error = m.drive_error || ''; return o;
 }
 async function platConfigSet(t, o) {
   await soloAdmin_(t);
   for (const k of AJUSTES_) if (o && k in o) { const v = String(o[k] || '').trim(); if (v && !/^https:\/\//i.test(v)) throw new Error('El enlace de ' + k + ' debe empezar con https://');
     await db.q('insert into config(clave,valor) values($1,$2) on conflict (clave) do update set valor=excluded.valor', [k, v]); }
-  await db.q("delete from config where clave='drive_sync'");
+  await db.q("delete from config where clave in ('drive_sync','mara_sync','drive_error')");
   return { ok: true };
 }
 
@@ -1162,8 +1163,9 @@ async function sincronizarDrive_() {
   const U1 = await cfg_('DRIVE_CSV_L400'), U2 = await cfg_('DRIVE_CSV_DINAMICA');
   if (!U1 && !U2) throw new Error('Falta configurar los enlaces del Drive (Ajustes de la plataforma).');
   const viajes = [], dinMap = {}; const foDeFase = {}; let nL = 0, nD = 0;
+  const [csv1, csv2] = await Promise.all([U1 ? bajarCsv_(U1) : null, U2 ? bajarCsv_(U2) : null]);
   if (U1) {   // L400: una fila por viaje/fase con VIAJE REAL, cliente, transportista, placa, canal sistema
-    const { H, rows } = hojaDrive_(await bajarCsv_(U1));
+    const { H, rows } = hojaDrive_(csv1);
     const iG = colD_(H, x => x === 'GESTION'), iFo = colD_(H, x => x === 'VIAJE REAL', x => x === 'FO REAL', x => x === 'FO'), iF = colD_(H, x => x === 'FASE'),
       iCl = colD_(H, x => x === 'CLIENTE'), iTr = colD_(H, x => x.indexOf('TRANSPORTISTA') === 0), iPl = colD_(H, x => x === 'PLACA'), iRa = colD_(H, x => x === 'RAMPA'),
       iFc = colD_(H, x => x === 'FECHA DE CITA'), iHc = colD_(H, x => x === 'HORA DE CITA'), iS = colD_(H, x => x === 'CANAL SISTEMA'), iP = colD_(H, x => x.indexOf('CANAL FISICO') === 0), iK = colD_(H, x => x === 'CONO');
@@ -1176,7 +1178,7 @@ async function sincronizarDrive_() {
     });
   }
   if (U2) {   // DINAMICA: fase, canales sistema/físico, cono, status (el FO sale de L400 por la fase)
-    const { H, rows } = hojaDrive_(await bajarCsv_(U2));
+    const { H, rows } = hojaDrive_(csv2);
     const iF = colD_(H, x => x === 'FASE'), iFo = colD_(H, x => x === 'VIAJE REAL', x => x === 'FO REAL', x => x === 'FO'), iS = colD_(H, x => x === 'CANAL SISTEMA'),
       iP = colD_(H, x => x.indexOf('CANAL FISICO') === 0), iK = colD_(H, x => x === 'CONO' || (x.indexOf('COLOR') === 0 && x.indexOf('CONO') > 0)), iSt = colD_(H, x => x === 'STATUS');
     rows.forEach(r => {
@@ -1197,13 +1199,34 @@ async function sincronizarDrive_() {
   });
   return { fases: din.length, viajes: viajes.length };
 }
-/** Refresco automático (máx. cada 2 min). Nunca rompe la pantalla: si el Drive falla, se sigue con lo último guardado. */
+/** MARA (maestro de códigos) desde su pestaña publicada. Reemplaza el catálogo solo si la hoja trae CÓDIGO y DESCRIPCIÓN. */
+async function sincronizarMara_() {
+  const U = await cfg_('DRIVE_CSV_MARA'); if (!U) return 0;
+  const filas = (await bajarCsv_(U)).filter(r => r.some(c => String(c).trim() !== '')), h = (filas[0] || []).map(nrm_);
+  if (!h.some(x => x.indexOf('CODIGO') === 0) || !h.some(x => x.indexOf('DESCRIPCION') === 0)) throw new Error('El enlace de MARA no trae las columnas CÓDIGO y DESCRIPCIÓN (¿publicaste la pestaña MARA?).');
+  const n = await cargarReferencia_('MARA', filas); if (n < 1) throw new Error('La hoja MARA no trajo códigos; no se cambió el catálogo.');
+  await db.q("insert into config(clave,valor) values('mara_sync',$1) on conflict (clave) do update set valor=excluded.valor", [String(Date.now())]);
+  return n;
+}
+const setCfg_ = (k, v) => db.q('insert into config(clave,valor) values($1,$2) on conflict (clave) do update set valor=excluded.valor', [k, String(v)]);
+/** Refresco automático. Si ya hay datos guardados, la pantalla NO espera al Drive: se actualiza en segundo plano
+ *  (Drive cada 2 min, MARA cada 6 h). Solo la primera vez (sin datos) se espera. Los fallos se guardan para verlos en Ajustes. */
 async function driveAuto_(forzar) {
   try {
-    if (!(await cfg_('DRIVE_CSV_L400')) && !(await cfg_('DRIVE_CSV_DINAMICA'))) return;
-    const r = await db.q("select valor from config where clave='drive_sync'");
-    if (!forzar && r.length && Date.now() - Number(r[0].valor) < 120000) return;
-    await sincronizarDrive_();
+    const [l, dn, ma] = await Promise.all([cfg_('DRIVE_CSV_L400'), cfg_('DRIVE_CSV_DINAMICA'), cfg_('DRIVE_CSV_MARA')]);
+    if (!l && !dn && !ma) return;
+    const m = {}; (await db.q("select clave, valor from config where clave in ('drive_sync','drive_sync_ini','mara_sync','mara_sync_ini')")).forEach(x => { m[x.clave] = Number(x.valor); });
+    const t = Date.now(), tareas = [];
+    const lanza = async (ini, fn, okKey) => { await setCfg_(ini, t); return (async () => { try { await fn(); await db.q("delete from config where clave='drive_error'"); } catch (e) { console.error(ini, e && e.message); await setCfg_('drive_error', (okKey === 'mara' ? 'MARA: ' : 'Drive: ') + (e && e.message)); } })(); };
+    if ((l || dn) && (forzar || !m.drive_sync || t - m.drive_sync > 120000) && (forzar || !m.drive_sync_ini || t - m.drive_sync_ini > 60000)) {
+      const vacio = (await db.q('select 1 from dinamica_drive limit 1')).length === 0, p = await lanza('drive_sync_ini', sincronizarDrive_, 'drive');
+      if (forzar || vacio) tareas.push(p); else if (globalThis.EdgeRuntime && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(p);
+    }
+    if (ma && (forzar || !m.mara_sync || t - m.mara_sync > 6 * 3600000) && (forzar || !m.mara_sync_ini || t - m.mara_sync_ini > 300000)) {
+      const vacio = (await db.q('select 1 from mara limit 1')).length === 0, p = await lanza('mara_sync_ini', sincronizarMara_, 'mara');
+      if (forzar || vacio) tareas.push(p); else if (globalThis.EdgeRuntime && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(p);
+    }
+    await Promise.all(tareas);
   } catch (e) { console.error('driveAuto_:', e && e.message); }
 }
 
@@ -1252,8 +1275,10 @@ const msgAsig_ = a => a.entregas ? '\nEntregas asignadas a su fase/FO por lista 
 
 /** Sincroniza el Drive ahora y reasigna entregas */
 async function adminSyncDrive(t) {
-  await adm_(t); const r = await sincronizarDrive_(), a = await asignarEntregas_();
-  return { msg: 'Drive al día: ' + r.fases + ' fases, ' + r.viajes + ' viajes.' + msgAsig_(a) };
+  await adm_(t); const r = await sincronizarDrive_(); let mara = '';
+  try { const n = await sincronizarMara_(); if (n) mara = '\nMARA: ' + n + ' códigos.'; } catch (e) { mara = '\n⚠ ' + e.message; }
+  await db.q("delete from config where clave='drive_error'"); const a = await asignarEntregas_();
+  return { msg: 'Drive al día: ' + r.fases + ' fases, ' + r.viajes + ' viajes.' + mara + msgAsig_(a) };
 }
 /** Reasigna entrega → fase → FO con lo que hay cargado */
 async function adminAsignarEntregas(t) { await adm_(t); const a = await asignarEntregas_(); return { msg: msgAsig_(a).trim() || 'No hay entregas por asignar.', ...a }; }
@@ -1262,4 +1287,4 @@ async function adminAsignarEntregas(t) { await adm_(t); const a = await asignarE
 export const API = { getValidadores, getMara, buscarCodigo, getFOs, iniciar, guardarPaleta, getAcumulado, finalizar, reabrirFase, guardarComentario, guardarComCod, finModulado, getCruceHU,
   adminLogin, adminFases, adminSugerirFO, adminAsignarFO, adminCerrar, adminReabrir, adminRegistros, adminGuardarPaleta, adminCargar, adminBorrarFO, adminAjustes, adminFinModulado,
   adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas,
-  authEstado, authCrearPrimera, authLogin, authYo, cambiarMiClave, cuentasListar, cuentasGuardar, cuentasLote, cuentasEliminar, platConfigGet, platConfigSet };
+  authEstado, authCrearPrimera, authLogin, authYo, cuentasListar, cuentasGuardar, cuentasLote, cuentasEliminar, platConfigGet, platConfigSet };

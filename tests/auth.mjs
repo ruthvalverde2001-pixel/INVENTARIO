@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const { API: A, setDB, verificar } = await import('../supabase/functions/api/core.js');
 const pg = new PGlite();
-for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const wrap = c => ({ q: async (t, p = []) => (await c.query(t, p)).rows, tx: fn => c.transaction(tx => fn(wrap(tx))) });
 setDB(wrap(pg));
 const ok = m => console.log('  ✔ ' + m);
@@ -34,7 +34,8 @@ await assert.rejects(() => A.cuentasGuardar(t, { usuario: 'ruth', nombre: 'Ruth'
 await A.cuentasGuardar(t, { usuario: '12345678', nombre: 'Kiara', rol: 'validador', activo: false });
 assert.equal((await A.authLogin('12345678', 'clave123')).ok, false); await assert.rejects(() => A.authYo(V.token), /no está activa/); ok('desactivar bloquea el ingreso y la sesión abierta');
 await A.cuentasGuardar(t, { usuario: 'asis1', nombre: 'Marta', rol: 'asistente', clave: 'nueva9999' }); assert.ok((await A.authLogin('asis1', 'nueva9999')).ok); assert.equal((await A.authLogin('asis1', 'clave456')).ok, false); ok('la administradora cambia la contraseña de otra persona');
-await assert.rejects(() => A.cambiarMiClave(S.token, 'mala', 'otra12345'), /actual/); await A.cambiarMiClave((await A.authLogin('asis1', 'nueva9999')).token, 'nueva9999', 'mia123456'); assert.ok((await A.authLogin('asis1', 'mia123456')).ok); ok('cambiar mi propia contraseña');
+assert.equal((await A.cuentasListar(t)).find(c => c.usuario === 'asis1').clave, 'nueva9999'); assert.equal((await A.cuentasListar(t)).find(c => c.usuario === 'ruth').clave, 'secreto1'); ok('la administradora ve las contraseñas que asignó (guardadas cifradas)');
+assert.ok(!(await pg.query('select clave_cifrada from cuentas')).rows.some(r => String(r.clave_cifrada).includes('secreto1'))); assert.equal(A.cambiarMiClave, undefined); ok('nadie puede cambiar su propia contraseña (la función ya no existe)');
 await A.cuentasEliminar(t, '87654321'); assert.equal((await A.cuentasListar(t)).length, 3); ok('eliminar cuenta');
 await A.platConfigSet(t, { DRIVE_CSV_L400: 'https://x.test/a.csv' }); assert.equal((await A.platConfigGet(t)).DRIVE_CSV_L400, 'https://x.test/a.csv'); await assert.rejects(() => A.platConfigSet(t, { DRIVE_CSV_L400: 'ftp://x' }), /https/); ok('enlaces del Drive guardados en la base');
 console.log('\nAUTH OK');

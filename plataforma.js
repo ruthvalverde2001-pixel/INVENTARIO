@@ -52,8 +52,7 @@
     const a = (h, t, cl) => '<a href="#' + h + '" class="' + (cl || '') + (r === h ? ' on' : '') + '">' + t + '</a>';
     it.push(a('inicio', '🏠 Inicio'));
     MODULOS.forEach(m => { it.push(a(m.id, m.icono + ' ' + m.nombre)); appsDe(m).forEach(ap => it.push(ap.url ? a('app/' + ap.id, ap.nombre, 'sub') : '<a class="sub off">' + E(ap.nombre) + ' (pronto)</a>')); });
-    if (SES.yo.rol === 'admin') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('personas', '👥 Personas')); }
-    it.push(a('ajustes', '⚙️ Ajustes'));
+    if (SES.yo.rol === 'admin') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('personas', '👥 Personas')); it.push(a('ajustes', '⚙️ Ajustes')); }
     q('#menu').innerHTML = it.join('');
   }
   window.addEventListener('hashchange', () => { if (SES) { pintarMenu(); ruta(); } });
@@ -65,7 +64,7 @@
     const r = location.hash.replace(/^#/, '') || 'inicio';
     if (r.indexOf('app/') === 0) return vistaApp(r.slice(4));
     if (r === 'personas' && SES.yo.rol === 'admin') return vistaPersonas();
-    if (r === 'ajustes') return vistaAjustes();
+    if (r === 'ajustes' && SES.yo.rol === 'admin') return vistaAjustes();
     const m = MODULOS.find(x => x.id === r); if (m) return vistaModulo(m);
     vistaInicio();
   }
@@ -90,9 +89,10 @@
     try { LISTA = await api('cuentasListar', T()); } catch (e) { c.innerHTML += '<div class="res bad">' + E(e.message) + '</div>'; return; }
     c.innerHTML = cab(' / Personas', 'Personas y accesos', 'Crea las cuentas de validadores y asistentes. Tú decides usuario y contraseña de cada uno.') +
       '<div class="barra"><button class="btn" data-acc="per-nueva">➕ Nueva persona</button><button class="btn gris" data-acc="lote-abrir">📋 Pegar lista de validadores</button></div>' +
-      '<div style="overflow-x:auto"><table class="tabla"><tr><th>Usuario</th><th>Nombre</th><th>Cargo</th><th>Rol</th><th>Estado</th><th></th></tr>' +
-      LISTA.map(p => '<tr class="' + (p.activo ? '' : 'inactiva') + '"><td><b>' + E(p.usuario) + '</b></td><td>' + E(p.nombre) + '</td><td>' + E(p.cargo) + '</td><td><span class="rol ' + p.rol + '">' + E(ROL[p.rol]) + '</span></td><td>' + (p.activo ? 'Activa' : 'Desactivada') + '</td>' +
+      '<div style="overflow-x:auto"><table class="tabla"><tr><th>Usuario</th><th>Nombre</th><th>Cargo</th><th>Rol</th><th>Contraseña</th><th>Estado</th><th></th></tr>' +
+      LISTA.map(p => '<tr class="' + (p.activo ? '' : 'inactiva') + '"><td><b>' + E(p.usuario) + '</b></td><td>' + E(p.nombre) + '</td><td>' + E(p.cargo) + '</td><td><span class="rol ' + p.rol + '">' + E(ROL[p.rol]) + '</span></td><td>' + (p.clave ? '<span class="clv" data-c="' + E(p.clave) + '">••••••</span> <button class="btn peq gris" data-ver="' + E(p.usuario) + '" title="Ver / ocultar">👁️</button>' : '<span style="color:#999">—</span>') + '</td><td>' + (p.activo ? 'Activa' : 'Desactivada') + '</td>' +
         '<td style="white-space:nowrap"><button class="btn peq gris" data-ed="' + E(p.usuario) + '">Editar</button> <button class="btn peq rojo" data-del="' + E(p.usuario) + '">Eliminar</button></td></tr>').join('') + '</table></div>';
+    c.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => { const s = b.previousElementSibling; s.textContent = s.textContent === '••••••' ? s.dataset.c : '••••••'; });
     c.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => abrirPersona(LISTA.find(x => x.usuario === b.dataset.ed)));
     c.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       if (!confirm('¿Eliminar la cuenta «' + b.dataset.del + '»? Ya no podrá ingresar. (Para solo bloquear el acceso, mejor desactívala.)')) return;
@@ -122,23 +122,22 @@
     }
   });
 
-  /* ---------- ajustes ---------- */
+  /* ---------- ajustes (solo administradora) ---------- */
   async function vistaAjustes() {
-    const c = cont(), adm = SES.yo.rol === 'admin'; let cfg = {};
-    c.innerHTML = cab(' / Ajustes', 'Ajustes', 'Tu contraseña' + (adm ? ' y la conexión con el Drive de Despacho' : '') + '.') + '<p class="etq">Cargando…</p>';
-    if (adm) { try { cfg = await api('platConfigGet', T()); } catch (e) { cfg = {}; } }
-    const sync = cfg.ultima_sync ? 'Última sincronización: ' + new Date(cfg.ultima_sync).toLocaleString('es-PE') : 'Aún no se ha sincronizado.';
-    c.innerHTML = cab(' / Ajustes', 'Ajustes', 'Tu contraseña' + (adm ? ' y la conexión con el Drive de Despacho' : '') + '.') +
-      '<div class="tarjeta"><h2 style="font-size:16px">Cambiar mi contraseña</h2><label class="etq">Contraseña actual</label><input class="campo" type="password" id="aj-act" autocomplete="current-password" style="max-width:320px">' +
-      '<label class="etq">Contraseña nueva (mínimo 6)</label><input class="campo" type="password" id="aj-nue" autocomplete="new-password" style="max-width:320px"><button class="btn" id="aj-cambiar">Cambiar contraseña</button><div class="res" id="aj-res1"></div></div>' +
-      (adm ? '<div class="tarjeta"><h2 style="font-size:16px">Drive de Despacho (lectura en vivo)</h2><div class="ayuda">En Google Sheets: <b>Archivo → Compartir → Publicar en la web</b>, elige <b>una pestaña</b>, formato <b>CSV</b> y copia el enlace. Uno para <b>L400</b> y otro para <b>DINAMICA</b>.</div>' +
-        '<label class="etq">Enlace CSV de L400 (viajes y fases)</label><input class="campo" id="aj-l400" value="' + E(cfg.DRIVE_CSV_L400 || '') + '" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&output=csv">' +
-        '<label class="etq">Enlace CSV de DINAMICA (canales y cono)</label><input class="campo" id="aj-din" value="' + E(cfg.DRIVE_CSV_DINAMICA || '') + '" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&output=csv">' +
-        '<div class="barra"><button class="btn" id="aj-guardar">Guardar enlaces</button><button class="btn gris" id="aj-sync">🔄 Sincronizar ahora</button></div><div class="etq" style="text-transform:none;font-weight:400">' + E(sync) + '</div><div class="res" id="aj-res2"></div></div>' : '');
-    q('#aj-cambiar').onclick = async () => { const r = q('#aj-res1'); try { await api('cambiarMiClave', T(), q('#aj-act').value, q('#aj-nue').value); r.className = 'res ok'; r.textContent = 'Contraseña cambiada ✔'; q('#aj-act').value = q('#aj-nue').value = ''; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
-    if (!adm) return;
-    const datos = () => ({ DRIVE_CSV_L400: q('#aj-l400').value, DRIVE_CSV_DINAMICA: q('#aj-din').value });
-    q('#aj-guardar').onclick = async () => { const r = q('#aj-res2'); try { await api('platConfigSet', T(), datos()); r.className = 'res ok'; r.textContent = 'Enlaces guardados ✔'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
+    const c = cont(); let cfg = {};
+    c.innerHTML = cab(' / Ajustes', 'Ajustes', 'Conexión con el Drive de Despacho.') + '<p class="etq">Cargando…</p>';
+    try { cfg = await api('platConfigGet', T()); } catch (e) { cfg = {}; }
+    const fh = n => n ? new Date(n).toLocaleString('es-PE') : 'aún no';
+    const campo = (id, et, k, ph) => '<label class="etq">' + et + '</label><input class="campo" id="' + id + '" value="' + E(cfg[k] || '') + '" placeholder="' + ph + '">';
+    const ph = 'https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&output=csv';
+    c.innerHTML = cab(' / Ajustes', 'Ajustes', 'Conexión con el Drive de Despacho.') +
+      '<div class="tarjeta"><div class="ayuda">En Google Sheets: <b>Archivo → Compartir → Publicar en la web</b>, elige <b>una pestaña</b>, formato <b>CSV</b> y copia el enlace. Uno por pestaña. La app se actualiza sola (Drive cada 2 min, MARA cada 6 h) sin hacer esperar a nadie.</div>' +
+      campo('aj-l400', 'Enlace CSV de L400 (viajes, FO y fases)', 'DRIVE_CSV_L400', ph) + campo('aj-din', 'Enlace CSV de DINAMICA (canales, cono y status)', 'DRIVE_CSV_DINAMICA', ph) + campo('aj-mara', 'Enlace CSV de MARA (maestro de códigos)', 'DRIVE_CSV_MARA', ph) +
+      '<div class="barra"><button class="btn" id="aj-guardar">Guardar enlaces</button><button class="btn gris" id="aj-sync">🔄 Sincronizar ahora</button></div>' +
+      '<div class="etq" style="text-transform:none;font-weight:400">Última sincronización del Drive: ' + E(fh(cfg.ultima_sync)) + ' · MARA: ' + E(fh(cfg.mara_sync)) + '</div>' +
+      (cfg.error ? '<div class="res bad">⚠ Último error: ' + E(cfg.error) + '</div>' : '') + '<div class="res" id="aj-res2"></div></div>';
+    const datos = () => ({ DRIVE_CSV_L400: q('#aj-l400').value, DRIVE_CSV_DINAMICA: q('#aj-din').value, DRIVE_CSV_MARA: q('#aj-mara').value });
+    q('#aj-guardar').onclick = async () => { const r = q('#aj-res2'); try { await api('platConfigSet', T(), datos()); r.className = 'res ok'; r.textContent = 'Enlaces guardados ✔ (pulsa «Sincronizar ahora» para traer los datos)'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
     q('#aj-sync').onclick = async () => { const r = q('#aj-res2'); r.className = 'res'; r.textContent = 'Sincronizando…'; try { await api('platConfigSet', T(), datos()); const x = await api('adminSyncDrive', T()); r.className = 'res ok'; r.textContent = x.msg; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
   }
 

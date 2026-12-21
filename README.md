@@ -17,7 +17,7 @@ Roles: **administradora** (todo) · **asistente** (administra viajes/cargas, sin
    (Alternativa manual: pegar `supabase/setup.sql` en el SQL Editor y desplegar la función con la CLI.)
 3. En `config.js` poner `https://<ref>.supabase.co/functions/v1/api`. Vercel republica solo.
 4. Abrir la plataforma → crear la cuenta de la administradora → *Personas* → crear validadores.
-5. En *Ajustes* pegar los enlaces CSV del Drive (L400 y DINAMICA) y pulsar *Sincronizar ahora*.
+5. En *Ajustes* pegar los enlaces CSV del Drive (L400, DINAMICA y MARA) y pulsar *Sincronizar ahora*.
 
 ## Drive de Despacho y asignación de FO
 El backend lee las hojas publicadas (Archivo → Compartir → Publicar en la web → pestaña → CSV) cada vez que se abre la lista de viajes.
