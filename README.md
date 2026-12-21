@@ -26,3 +26,9 @@ variar); el FO sale de la fase vía Drive.
 
 ## Pruebas
 `npm install && npm test` (smoke + drive + cuentas, con Postgres embebido).
+
+
+## Novedades
+- **Pendientes**: solo entran del Drive las fases con STATUS *CONFIRMADA* o *EN PROCESO* (el FO sale de L400). Las fases históricas vacías se limpian solas en la siguiente sincronización.
+- **Cargas por fase** (administradora y asistente): qué se cargó de cada fase (entregas, picking, coincidencia de códigos) con detalle por código.
+- **Seguridad**: la sesión vive solo en memoria; al recargar la página se pide ingresar de nuevo.

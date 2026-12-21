@@ -1,7 +1,7 @@
 /* Une la app de canales con la plataforma: usa la sesión de la plataforma (sin segundo login)
  * y deja el HTML original de la app tal cual. Si no hay sesión, vuelve a la plataforma. */
 (function () {
-  function ses() { try { return JSON.parse(localStorage.getItem('PLAT') || 'null'); } catch (e) { return null; } }
+  function ses() { try { return window.parent && window.parent !== window ? window.parent.PLAT_SES : null; } catch (e) { return null; } }
   var S0 = ses();
   if (!S0 || !S0.token) { (window.top || window).location.href = 'index.html'; return; }
   var rol = S0.yo.rol, nombre = S0.yo.nombre;

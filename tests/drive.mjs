@@ -33,14 +33,14 @@ const r = await API.adminCargar(t, 'STOCK', [['ENTREGA', 'MATERIAL', 'DENOMINACI
 console.log(r.msg);
 const fo = async e => (await pg.query("select distinct fase, fo from stock_entregas where entrega=$1", [e])).rows[0];
 assert.deepEqual(await fo('E1'), { fase: '4000005486', fo: '1000070256' });
-assert.deepEqual(await fo('E2'), { fase: '4000005489', fo: '1000070256' });
-assert.deepEqual(await fo('E3'), { fase: '4000005489', fo: '1000070256' });
+assert.equal((await fo('E2')).fase, '4000005489'); assert.equal((await fo('E3')).fase, '4000005489');   // fase CERRADA en el Drive: se asigna igual por códigos (sin FO del Drive)
 assert.equal((await fo('E4')).fase, ''); assert.equal((await fo('E5')).fase, '');
 console.log('  ✔ asignación: exacta, unión de entregas, y rechazo de faltante/sobrante de códigos');
 // Drive: FO por fase desde L400, canales y cono desde DINAMICA, viajes con comas entre comillas
 const d = (await pg.query("select fo_real, fase, canal_sistema, canal_fisico, cono, status from dinamica_drive order by fase")).rows;
-assert.equal(d.length, 3); assert.deepEqual(d[0], { fo_real: '1000070256', fase: '4000005486', canal_sistema: 'CNL-OUT-10', canal_fisico: 'P 19 FONDO', cono: 'VERDE', status: 'EN PROCESO' });
+assert.equal(d.length, 2, 'solo CONFIRMADA y EN PROCESO'); assert.deepEqual(d[0], { fo_real: '1000070256', fase: '4000005486', canal_sistema: 'CNL-OUT-10', canal_fisico: 'P 19 FONDO', cono: 'VERDE', status: 'EN PROCESO' });
 assert.equal((await pg.query("select cliente from drive_viajes where fo_real='1000070256' order by ord limit 1")).rows[0].cliente, 'TTUS - HUACHIPA, (SECOS)');
+assert.equal((await pg.query("select count(distinct fo_real)::int n from drive_viajes")).rows[0].n, 2, 'viajes solo de los FO activos');
 console.log('  ✔ Drive: fase→FO (L400), canal físico/cono (DINAMICA), CSV con comillas');
 // refresco automático: no vuelve a bajar antes de 2 min
 const h0 = hits; await API.getFOs(); assert.equal(hits, h0); console.log('  ✔ getFOs no re-descarga dentro de la ventana de 2 min');
@@ -49,5 +49,5 @@ await pg.query("insert into picking (fase, producto, status, ctd_prev, ctd_real)
 const a = await API.adminAsignarEntregas(t); assert.equal((await fo('E4')).fase, '4000005599'); console.log('  ✔ ' + a.msg.split('\n')[0]);
 // si el Drive falla no rompe y no borra
 globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => '' });
-await assert.rejects(() => API.adminSyncDrive(t), /500/); assert.equal((await pg.query('select count(*)::int n from dinamica_drive')).rows[0].n, 3);
+await assert.rejects(() => API.adminSyncDrive(t), /500/); assert.equal((await pg.query('select count(*)::int n from dinamica_drive')).rows[0].n, 2);
 console.log('  ✔ Drive caído: error claro y no se borra lo guardado\n\nDRIVE OK');

@@ -1161,10 +1161,10 @@ const faseValida_ = v => /^\d{5,}$/.test(v);
 
 async function sincronizarDrive_() {
   const U1 = await cfg_('DRIVE_CSV_L400'), U2 = await cfg_('DRIVE_CSV_DINAMICA');
-  if (!U1 && !U2) throw new Error('Falta configurar los enlaces del Drive (Ajustes de la plataforma).');
-  const viajes = [], dinMap = {}; const foDeFase = {}; let nL = 0, nD = 0;
-  const [csv1, csv2] = await Promise.all([U1 ? bajarCsv_(U1) : null, U2 ? bajarCsv_(U2) : null]);
-  if (U1) {   // L400: una fila por viaje/fase con VIAJE REAL, cliente, transportista, placa, canal sistema
+  if (!U2) throw new Error('Falta el enlace de la hoja DINAMICA (Ajustes de la plataforma): de ahí salen las fases CONFIRMADA / EN PROCESO.');
+  const viajesAll = [], dinMap = {}, foDeFase = {};
+  const [csv1, csv2] = await Promise.all([U1 ? bajarCsv_(U1) : null, bajarCsv_(U2)]);
+  if (U1) {   // L400: VIAJE REAL por fase + datos del viaje (cliente, transportista, placa…)
     const { H, rows } = hojaDrive_(csv1);
     const iG = colD_(H, x => x === 'GESTION'), iFo = colD_(H, x => x === 'VIAJE REAL', x => x === 'FO REAL', x => x === 'FO'), iF = colD_(H, x => x === 'FASE'),
       iCl = colD_(H, x => x === 'CLIENTE'), iTr = colD_(H, x => x.indexOf('TRANSPORTISTA') === 0), iPl = colD_(H, x => x === 'PLACA'), iRa = colD_(H, x => x === 'RAMPA'),
@@ -1172,29 +1172,37 @@ async function sincronizarDrive_() {
     if (iFo < 0) throw new Error('La hoja L400 no trae la columna VIAJE REAL.');
     rows.forEach(r => {
       const fo = clean(celdaD_(r, iFo)); if (!/^\d{6,}$/.test(fo)) return;
-      viajes.push([celdaD_(r, iG), fo, celdaD_(r, iCl), celdaD_(r, iTr), celdaD_(r, iPl), celdaD_(r, iRa), celdaD_(r, iFc), celdaD_(r, iHc)]); nL++;
-      const fa = clean(celdaD_(r, iF));
-      if (faseValida_(fa)) { foDeFase[fa] = fo; dinMap[fa] = { fo, fase: fa, sis: celdaD_(r, iS), fis: celdaD_(r, iP), status: '', cono: celdaD_(r, iK) }; }
+      viajesAll.push([celdaD_(r, iG), fo, celdaD_(r, iCl), celdaD_(r, iTr), celdaD_(r, iPl), celdaD_(r, iRa), celdaD_(r, iFc), celdaD_(r, iHc)]);
+      const fa = clean(celdaD_(r, iF)); if (faseValida_(fa)) foDeFase[fa] = { fo, sis: celdaD_(r, iS), fis: celdaD_(r, iP), cono: celdaD_(r, iK) };
     });
   }
-  if (U2) {   // DINAMICA: fase, canales sistema/físico, cono, status (el FO sale de L400 por la fase)
+  {   // DINAMICA: solo las fases CONFIRMADA o EN PROCESO (el FO sale de L400 por la fase)
     const { H, rows } = hojaDrive_(csv2);
     const iF = colD_(H, x => x === 'FASE'), iFo = colD_(H, x => x === 'VIAJE REAL', x => x === 'FO REAL', x => x === 'FO'), iS = colD_(H, x => x === 'CANAL SISTEMA'),
       iP = colD_(H, x => x.indexOf('CANAL FISICO') === 0), iK = colD_(H, x => x === 'CONO' || (x.indexOf('COLOR') === 0 && x.indexOf('CONO') > 0)), iSt = colD_(H, x => x === 'STATUS');
+    if (iF < 0 || iSt < 0) throw new Error('La hoja DINAMICA no trae las columnas FASE y STATUS.');
     rows.forEach(r => {
       const fa = clean(celdaD_(r, iF)); if (!faseValida_(fa)) return;
       const o = dinMap[fa] || (dinMap[fa] = { fo: '', fase: fa, sis: '', fis: '', status: '', cono: '' });
-      const fo = clean(celdaD_(r, iFo)); if (/^\d{6,}$/.test(fo)) o.fo = fo; else if (!o.fo && foDeFase[fa]) o.fo = foDeFase[fa];
+      const fo = clean(celdaD_(r, iFo)); if (/^\d{6,}$/.test(fo)) o.fo = fo;
       const put = (k, v) => { if (v) o[k] = v; };
-      put('sis', celdaD_(r, iS)); put('fis', celdaD_(r, iP)); put('cono', celdaD_(r, iK)); put('status', celdaD_(r, iSt)); nD++;
+      put('sis', celdaD_(r, iS)); put('fis', celdaD_(r, iP)); put('cono', celdaD_(r, iK)); put('status', celdaD_(r, iSt));
     });
   }
-  const din = Object.values(dinMap);
-  if (!din.length && !viajes.length) throw new Error('El Drive no devolvió filas; no se cambió nada.');
+  const activo = s => { const x = nrm_(s || ''); return x.indexOf('CONFIRMAD') === 0 || x.indexOf('EN PROCES') === 0; };
+  const din = Object.values(dinMap).filter(o => activo(o.status));
+  din.forEach(o => { const l = foDeFase[o.fase]; if (l) { if (!o.fo) o.fo = l.fo; if (!o.sis) o.sis = l.sis; if (!o.fis) o.fis = l.fis; if (!o.cono) o.cono = l.cono; } });
+  if (!Object.keys(dinMap).length) throw new Error('La hoja DINAMICA no devolvió filas; no se cambió nada.');
+  const fos = new Set(din.map(o => o.fo).filter(Boolean)), viajes = viajesAll.filter(v => fos.has(v[1]));
   await db.tx(async d => {
     await lock_(d);
-    if (din.length) { await d.q('delete from dinamica_drive'); await ins(d, 'dinamica_drive', ['fo_real', 'fase', 'canal_sistema', 'canal_fisico', 'status', 'cono', 'stock_cargado'], din.map(o => [o.fo, o.fase, o.sis, o.fis, o.status, o.cono, ''])); }
-    if (viajes.length) { await d.q('delete from drive_viajes'); await ins(d, 'drive_viajes', ['gestion', 'fo_real', 'cliente', 'transportista', 'placa', 'rampa', 'fecha_cita', 'hora_cita'], viajes); }
+    await d.q('delete from dinamica_drive');
+    if (din.length) await ins(d, 'dinamica_drive', ['fo_real', 'fase', 'canal_sistema', 'canal_fisico', 'status', 'cono', 'stock_cargado'], din.map(o => [o.fo, o.fase, o.sis, o.fis, o.status, o.cono, '']));
+    if (U1) { await d.q('delete from drive_viajes'); if (viajes.length) await ins(d, 'drive_viajes', ['gestion', 'fo_real', 'cliente', 'transportista', 'placa', 'rampa', 'fecha_cita', 'hora_cita'], viajes); }
+    // limpieza: fases históricas sin ningún movimiento ni carga que ya no están CONFIRMADA / EN PROCESO
+    await d.q(`delete from estados e where e.estado='PENDIENTE' and coalesce(e.validador,'')=''
+      and not exists (select 1 from registros r where r.fase=e.fase) and not exists (select 1 from picking p where p.fase=e.fase)
+      and not exists (select 1 from stock_entregas s where s.fase=e.fase) and not exists (select 1 from dinamica_drive x where x.fase=e.fase)`);
     await d.q("insert into config(clave,valor) values('drive_sync',$1) on conflict (clave) do update set valor=excluded.valor", [String(Date.now())]);
   });
   return { fases: din.length, viajes: viajes.length };
@@ -1283,8 +1291,57 @@ async function adminSyncDrive(t) {
 /** Reasigna entrega → fase → FO con lo que hay cargado */
 async function adminAsignarEntregas(t) { await adm_(t); const a = await asignarEntregas_(); return { msg: msgAsig_(a).trim() || 'No hay entregas por asignar.', ...a }; }
 
+/* ====================== CARGAS POR FASE (administradora y asistente) ======================
+ *  Qué se cargó de cada fase: entregas (STOCK ENTREGAS), picking y si la estructura de códigos coincide. */
+const _fsOk = v => { const s = clean(v || ''); return s !== '' && s.charAt(0) !== '#'; };
+async function adminCargasFase(t) {
+  await adm_(t); await driveAuto_();
+  const [din, st, sinF, pk, cs, cp, es] = await Promise.all([
+    db.q('select fase, fo_real, status, canal_sistema, canal_fisico, cono from dinamica_drive'),
+    db.q("select fase, count(distinct entrega)::int ent, count(*)::int lin, max(fo) fo from stock_entregas where coalesce(fase,'')<>'' group by fase"),
+    db.q("select count(distinct entrega)::int n from stock_entregas where coalesce(fase,'')=''"),
+    db.q("select fase, count(*)::int tar, count(*) filter (where upper(trim(status))='C')::int conf, count(*) filter (where upper(trim(status))='A')::int anul, max(fo) fo from picking where coalesce(fase,'')<>'' group by fase"),
+    db.q("select distinct fase, material cod from stock_entregas where coalesce(fase,'')<>'' and coalesce(material,'')<>''"),
+    db.q("select distinct fase, producto cod from picking where coalesce(fase,'')<>'' and coalesce(producto,'')<>'' and upper(trim(coalesce(status,'')))<>'A'"),
+    db.q('select fase, fo, estado, validador, paletas from estados'),
+  ]);
+  const F = {}, g = fa => F[fa] = F[fa] || { fase: fa, fo: '', drive: '', sis: '', fis: '', cono: '', est: '', val: '', pal: 0, ent: 0, lin: 0, tar: 0, conf: 0, anul: 0, cs: new Set(), cp: new Set() };
+  din.forEach(r => { const o = g(clean(r.fase)); o.fo = clean(r.fo_real || ''); o.drive = txt_(r.status); o.sis = txt_(r.canal_sistema); o.fis = txt_(r.canal_fisico); o.cono = txt_(r.cono); });
+  st.forEach(r => { const o = g(clean(r.fase)); o.ent = r.ent; o.lin = r.lin; if (!o.fo) o.fo = clean(r.fo || ''); });
+  pk.forEach(r => { const o = g(clean(r.fase)); o.tar = r.tar; o.conf = r.conf; o.anul = r.anul; if (!o.fo) o.fo = clean(r.fo || ''); });
+  cs.forEach(r => g(clean(r.fase)).cs.add(clean(r.cod))); cp.forEach(r => g(clean(r.fase)).cp.add(clean(r.cod)));
+  es.forEach(r => { const o = F[clean(r.fase)]; if (o) { o.est = txt_(r.estado); o.val = txt_(r.validador); o.pal = Number(r.paletas) || 0; if (!o.fo) o.fo = clean(r.fo || ''); } });
+  const rk = { 'EN PROCES': 0, 'CONFIRMAD': 1 };
+  const out = Object.values(F).filter(o => _fsOk(o.fase)).map(o => {
+    const falta = [...o.cs].filter(c => !o.cp.has(c)), sobra = [...o.cp].filter(c => !o.cs.has(c));
+    const match = (o.ent && o.tar) ? (falta.length || sobra.length ? 'DIFIERE' : 'COINCIDE') : o.ent ? 'SOLO ENTREGAS' : o.tar ? 'SOLO PICKING' : 'SIN CARGAR';
+    return { fase: o.fase, fo: o.fo, drive: o.drive, sis: o.sis, fis: o.fis, cono: o.cono, est: o.est || 'PENDIENTE', val: o.val, pal: o.pal,
+      ent: o.ent, lin: o.lin, codsEnt: o.cs.size, tar: o.tar, conf: o.conf, anul: o.anul, codsPk: o.cp.size, match, falta: falta.length, sobra: sobra.length };
+  });
+  out.sort((a, b) => ((rk[nrm_(a.drive).slice(0, 9)] ?? 2) - (rk[nrm_(b.drive).slice(0, 9)] ?? 2)) || String(a.fo).localeCompare(String(b.fo)) || a.fase.localeCompare(b.fase));
+  const res = { SIN_CARGAR: 0, SOLO_ENTREGAS: 0, SOLO_PICKING: 0, COINCIDE: 0, DIFIERE: 0 }; out.forEach(o => { res[o.match.replace(' ', '_')]++; });
+  return { fases: out, resumen: res, entregasSinFase: sinF[0] ? sinF[0].n : 0 };
+}
+async function adminFaseDetalle(t, fase) {
+  await adm_(t); fase = clean(fase);
+  const [S, P, E] = await Promise.all([
+    db.q('select entrega, material, denominacion, cantidad_entrega as cant from stock_entregas where fase=$1', [fase]),
+    db.q("select producto, descripcion, status, ctd_prev as prev, ctd_real as realq from picking where fase=$1", [fase]),
+    db.q("select entrega, count(*)::int lin, count(distinct material)::int cods, bool_or(extra->>'auto'='1') auto from stock_entregas where fase=$1 group by entrega order by entrega", [fase]),
+  ]);
+  const fs = facSap_(S.map(r => Number(r.cant) || 0)), pf = facSap_(P.filter(r => String(r.status || '').trim().toUpperCase() !== 'A').map(r => Number(r.prev) || 0));
+  const C = {}, k = (c, d) => C[c] = C[c] || { codigo: c, desc: d || '', ent: 0, pkPrev: 0, pkReal: 0, enEnt: false, enPk: false };
+  S.forEach(r => { const o = k(clean(r.material), r.denominacion); o.enEnt = true; o.ent += (Number(r.cant) || 0) / fs; if (!o.desc) o.desc = r.denominacion || ''; });
+  P.forEach(r => { if (String(r.status || '').trim().toUpperCase() === 'A') return; const o = k(clean(r.producto), r.descripcion); o.enPk = true; o.pkPrev += (Number(r.prev) || 0) / pf; if (String(r.status || '').trim().toUpperCase() === 'C') o.pkReal += (Number(r.realq) || 0) / pf; if (!o.desc) o.desc = r.descripcion || ''; });
+  const r1 = n => Math.round(n * 100) / 100;
+  const cods = Object.values(C).map(o => ({ codigo: o.codigo, desc: o.desc, ent: r1(o.ent), pkPrev: r1(o.pkPrev), pkReal: r1(o.pkReal),
+    estado: o.enEnt && o.enPk ? (r1(o.ent) === r1(o.pkPrev) ? 'OK' : 'CANTIDAD DISTINTA') : o.enEnt ? 'FALTA EN PICKING' : 'SOBRA EN PICKING' }))
+    .sort((a, b) => (a.estado === 'OK') - (b.estado === 'OK') || a.codigo.localeCompare(b.codigo));
+  return { fase, entregas: E.map(e => ({ entrega: clean(e.entrega), lin: e.lin, cods: e.cods, auto: !!e.auto })), codigos: cods, tareas: P.length, anuladas: P.filter(r => String(r.status || '').trim().toUpperCase() === 'A').length };
+}
+
 /* ====================== API (lo que antes se llamaba con google.script.run) ====================== */
 export const API = { getValidadores, getMara, buscarCodigo, getFOs, iniciar, guardarPaleta, getAcumulado, finalizar, reabrirFase, guardarComentario, guardarComCod, finModulado, getCruceHU,
   adminLogin, adminFases, adminSugerirFO, adminAsignarFO, adminCerrar, adminReabrir, adminRegistros, adminGuardarPaleta, adminCargar, adminBorrarFO, adminAjustes, adminFinModulado,
-  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas,
+  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas, adminCargasFase, adminFaseDetalle,
   authEstado, authCrearPrimera, authLogin, authYo, cuentasListar, cuentasGuardar, cuentasLote, cuentasEliminar, platConfigGet, platConfigSet };

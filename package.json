@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/smoke.mjs && node tests/drive.mjs && node tests/drive2.mjs && node tests/auth.mjs"
+    "test": "node tests/smoke.mjs && node tests/drive.mjs && node tests/drive2.mjs && node tests/auth.mjs && node tests/cargas.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.2.17"

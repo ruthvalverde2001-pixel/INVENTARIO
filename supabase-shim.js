@@ -2,8 +2,11 @@
  * El Index.html sigue usando exactamente la misma API: google.script.run.withSuccessHandler(..).withFailureHandler(..).funcion(args) */
 (function () {
   // Sesión de la plataforma (se define aquí, antes de que la app haga sus primeras llamadas)
-  window.PLAT_TOKEN = function () { try { return (JSON.parse(localStorage.getItem('PLAT') || 'null') || {}).token || ''; } catch (e) { return ''; } };
+  window.PLAT_TOKEN = function () { try { return ((window.parent && window.parent !== window ? window.parent.PLAT_SES : null) || {}).token || ''; } catch (e) { return ''; } };
+  var SIN_SESION = !window.PLAT_TOKEN();
+  if (SIN_SESION) { try { (window.top || window).location.replace('index.html'); } catch (e) {} }   // abierta suelta (o tras recargar): volver a la plataforma a ingresar
   function llamar(fn, args) {
+    if (SIN_SESION) return new Promise(function () {});   // no se hace ninguna llamada sin sesión
     // Dentro de la plataforma el acceso de administración usa la sesión ya iniciada (la función valida el rol).
     if (fn === 'adminLogin' && window.PLAT_TOKEN) return Promise.resolve({ ok: true, token: window.PLAT_TOKEN() });
     var url = String(window.INV_API || '').replace(/\/$/, '');

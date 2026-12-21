@@ -10,7 +10,7 @@
   let SES = null;
 
   function toast(m) { const t = q('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 3200); }
-  const guardar = s => { SES = s; if (s) localStorage.setItem('PLAT', JSON.stringify(s)); else localStorage.removeItem('PLAT'); };
+  const guardar = s => { SES = s; window.PLAT_SES = s || null; };   // solo en memoria: al recargar la página se vuelve a pedir el ingreso
   async function api(fn, ...args) {
     const url = String(window.INV_API || '').replace(/\/$/, ''); if (!url) throw new Error('Falta configurar INV_API en config.js');
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, args, token: SES ? SES.token : '' }) });
@@ -52,7 +52,8 @@
     const a = (h, t, cl) => '<a href="#' + h + '" class="' + (cl || '') + (r === h ? ' on' : '') + '">' + t + '</a>';
     it.push(a('inicio', '🏠 Inicio'));
     MODULOS.forEach(m => { it.push(a(m.id, m.icono + ' ' + m.nombre)); appsDe(m).forEach(ap => it.push(ap.url ? a('app/' + ap.id, ap.nombre, 'sub') : '<a class="sub off">' + E(ap.nombre) + ' (pronto)</a>')); });
-    if (SES.yo.rol === 'admin') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('personas', '👥 Personas')); it.push(a('ajustes', '⚙️ Ajustes')); }
+    if (SES.yo.rol === 'admin' || SES.yo.rol === 'asistente') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('cargas', '📋 Cargas por fase')); }
+    if (SES.yo.rol === 'admin') { it.push(a('personas', '👥 Personas')); it.push(a('ajustes', '⚙️ Ajustes')); }
     q('#menu').innerHTML = it.join('');
   }
   window.addEventListener('hashchange', () => { if (SES) { pintarMenu(); ruta(); } });
@@ -63,6 +64,7 @@
   function ruta() {
     const r = location.hash.replace(/^#/, '') || 'inicio';
     if (r.indexOf('app/') === 0) return vistaApp(r.slice(4));
+    if (r === 'cargas' && SES.yo.rol !== 'validador') return vistaCargas();
     if (r === 'personas' && SES.yo.rol === 'admin') return vistaPersonas();
     if (r === 'ajustes' && SES.yo.rol === 'admin') return vistaAjustes();
     const m = MODULOS.find(x => x.id === r); if (m) return vistaModulo(m);
@@ -122,6 +124,45 @@
     }
   });
 
+
+  /* ---------- cargas por fase (administradora y asistente) ---------- */
+  const MATCH = { 'COINCIDE': ['ok', 'Coincide'], 'DIFIERE': ['bad', 'Difiere'], 'SOLO ENTREGAS': ['aviso', 'Falta picking'], 'SOLO PICKING': ['aviso', 'Faltan entregas'], 'SIN CARGAR': ['gris', 'Sin cargar'] };
+  async function vistaCargas() {
+    const c = cont(), tit = cab(' / Cargas por fase', 'Cargas por fase', 'Lo que se cargó de cada fase CONFIRMADA o EN PROCESO: entregas, picking y si los códigos coinciden.');
+    c.innerHTML = tit + '<p class="etq">Cargando…</p>'; let D;
+    try { D = await api('adminCargasFase', T()); } catch (e) { c.innerHTML = tit + '<div class="res bad">' + E(e.message) + '</div>'; return; }
+    let FILTRO = 'TODAS';
+    const R = D.resumen, chip = (k, t, n) => '<button class="chip' + (FILTRO === k ? ' on' : '') + '" data-f="' + k + '">' + t + ' <b>' + n + '</b></button>';
+    const pintar = () => {
+      const bus = (q('#cg-bus') ? q('#cg-bus').value : '').trim().toLowerCase();
+      const L = D.fases.filter(f => (FILTRO === 'TODAS' || f.match === FILTRO) && (!bus || (f.fase + ' ' + f.fo + ' ' + f.sis + ' ' + f.fis + ' ' + f.val).toLowerCase().indexOf(bus) >= 0));
+      q('#cg-chips').innerHTML = chip('TODAS', 'Todas', D.fases.length) + chip('COINCIDE', 'Coinciden', R.COINCIDE) + chip('DIFIERE', 'Difieren', R.DIFIERE) + chip('SOLO ENTREGAS', 'Falta picking', R.SOLO_ENTREGAS) + chip('SOLO PICKING', 'Faltan entregas', R.SOLO_PICKING) + chip('SIN CARGAR', 'Sin cargar', R.SIN_CARGAR);
+      q('#cg-chips').querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTRO = b.dataset.f; pintar(); });
+      q('#cg-tabla').innerHTML = '<tr><th>FO</th><th>Fase</th><th>Drive</th><th>Canal sistema / físico</th><th>Cono</th><th>Estado</th><th>Entregas</th><th>Picking</th><th>Códigos</th><th>Resultado</th><th></th></tr>' +
+        (L.length ? L.map(f => { const m = MATCH[f.match]; return '<tr><td>' + E(f.fo || '—') + '</td><td><b>' + E(f.fase) + '</b></td><td>' + E(f.drive || '—') + '</td><td>' + E(f.sis) + '<br><small>' + E(f.fis) + '</small></td><td>' + E(f.cono) + '</td>' +
+          '<td>' + E(f.est) + (f.val ? '<br><small>' + E(f.val) + '</small>' : '') + '</td><td>' + (f.ent ? f.ent + ' ent. · ' + f.lin + ' líneas' : '—') + '</td>' +
+          '<td>' + (f.tar ? f.tar + ' tareas · ' + f.conf + ' conf.' + (f.anul ? ' · ' + f.anul + ' anul.' : '') : '—') + '</td>' +
+          '<td>' + (f.codsEnt || f.codsPk ? f.codsEnt + ' ent. / ' + f.codsPk + ' pick.' + (f.falta ? '<br><small class="rojo-t">faltan ' + f.falta + ' en picking</small>' : '') + (f.sobra ? '<br><small class="rojo-t">sobran ' + f.sobra + ' en picking</small>' : '') : '—') + '</td>' +
+          '<td><span class="sello ' + m[0] + '">' + m[1] + '</span></td><td>' + (f.ent || f.tar ? '<button class="btn peq gris" data-det="' + E(f.fase) + '">Ver</button>' : '') + '</td></tr>'; }).join('') : '<tr><td colspan="11" style="text-align:center;padding:18px">Sin resultados</td></tr>');
+      q('#cg-tabla').querySelectorAll('[data-det]').forEach(b => b.onclick = () => detalleFase(b.dataset.det));
+    };
+    c.innerHTML = tit + '<div class="tarjeta"><div id="cg-chips" class="chips"></div><input class="campo" id="cg-bus" placeholder="Buscar fase, FO, canal o validador…" style="margin-top:10px">' +
+      (D.entregasSinFase ? '<div class="res bad" style="display:block;margin-top:10px">⚠ ' + D.entregasSinFase + ' entregas cargadas todavía sin fase (sus códigos no coinciden con ningún picking cargado).</div>' : '') + '</div>' +
+      '<div style="overflow-x:auto"><table class="tabla" id="cg-tabla"></table></div>';
+    q('#cg-bus').oninput = pintar; pintar();
+  }
+  async function detalleFase(fase) {
+    let d; try { d = await api('adminFaseDetalle', T(), fase); } catch (e) { return alert(e.message); }
+    const fo = document.createElement('div'); fo.className = 'fondo-modal on';
+    const col = { 'OK': 'ok', 'CANTIDAD DISTINTA': 'aviso', 'FALTA EN PICKING': 'bad', 'SOBRA EN PICKING': 'bad' };
+    fo.innerHTML = '<div class="modal" style="max-width:820px"><h3>Fase ' + E(fase) + '</h3><div class="etq" style="text-transform:none">' + d.tareas + ' tareas de picking' + (d.anuladas ? ' (' + d.anuladas + ' anuladas, no cuentan)' : '') + ' · ' + d.entregas.length + ' entregas</div>' +
+      '<label>Entregas</label><div>' + (d.entregas.length ? d.entregas.map(e => '<span class="sello gris">' + E(e.entrega) + ' · ' + e.cods + ' cód.' + (e.auto ? ' · auto' : '') + '</span> ').join('') : '<small>Sin entregas cargadas para esta fase.</small>') + '</div>' +
+      '<label>Códigos: entrega vs picking</label><div style="overflow-x:auto"><table class="tabla"><tr><th>Código</th><th>Descripción</th><th>Entrega</th><th>Picking previsto</th><th>Picking confirmado</th><th>Estado</th></tr>' +
+      d.codigos.map(x => '<tr><td><b>' + E(x.codigo) + '</b></td><td>' + E(x.desc) + '</td><td>' + x.ent + '</td><td>' + x.pkPrev + '</td><td>' + x.pkReal + '</td><td><span class="sello ' + col[x.estado] + '">' + E(x.estado) + '</span></td></tr>').join('') + '</table></div>' +
+      '<div class="ayuda" style="margin-top:10px">La estructura la manda la entrega: el picking debe traer esos códigos y ningún otro; las cantidades pueden variar por tareas anuladas.</div><div class="botones"><button class="btn gris">Cerrar</button></div></div>';
+    fo.onclick = e => { if (e.target === fo || e.target.tagName === 'BUTTON') fo.remove(); }; document.body.appendChild(fo);
+  }
+
   /* ---------- ajustes (solo administradora) ---------- */
   async function vistaAjustes() {
     const c = cont(); let cfg = {};
@@ -143,8 +184,6 @@
 
   /* ---------- arranque ---------- */
   (async function () {
-    try { SES = JSON.parse(localStorage.getItem('PLAT') || 'null'); } catch (e) { SES = null; }
-    if (SES && SES.token) { try { SES.yo = await api('authYo', SES.token); guardar(SES); return iniciar(); } catch (e) { guardar(null); } }
-    mostrarLogin();
+    guardar(null); mostrarLogin();
   })();
 })();

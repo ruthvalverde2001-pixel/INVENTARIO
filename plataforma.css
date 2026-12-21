@@ -69,3 +69,7 @@ button,input,select,textarea{font:inherit}
 @media(max-width:820px){.sidebar{position:static;width:auto;flex-direction:column}#contenedor-principal.on{display:block}.contenido{margin-left:0;padding:16px}.contenido iframe{height:calc(100vh - 20px)}}
 
 .clv{font-family:monospace;font-weight:700;letter-spacing:1px}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{border:2px solid #c3cbd9;background:#fff;border-radius:20px;padding:6px 12px;cursor:pointer;font-weight:600;color:#334}.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.sello{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:700;margin:1px 0}.sello.ok{background:#dff5e3;color:#14702a}.sello.bad{background:#fde1e1;color:#a11616}.sello.aviso{background:#fff0cf;color:#8a5a00}.sello.gris{background:#e8ecf3;color:#445}
+.rojo-t{color:#a11616}
