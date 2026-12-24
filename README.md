@@ -41,3 +41,5 @@ variar); el FO sale de la fase vía Drive.
 - Ajustes → **Medir velocidad** muestra cuánto tarda el servidor y cuánto la red.
 
 - **Importante**: el reporte guarda cada diferencia *en el momento en que se cierra el viaje con ella* (tabla `incidentes`). Si luego se busca la mercadería, se repone o se retira y el viaje queda cuadrado, el error sigue en el reporte con situación **SUBSANADO**. Requiere la migración `20260106000000_incidentes.sql`.
+
+- **Qué cuenta como diferencia**: solo lo que queda al *cerrar* el viaje. Corregir paletas mientras validas, o los ajustes por capacidad, no cuentan. Si reabres un viaje cerrado, la app pregunta el motivo: "me equivoqué al contar" (la diferencia se descarta sola) o "corrijo una diferencia real" (queda SUBSANADA).

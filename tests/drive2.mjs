@@ -10,7 +10,7 @@ globalThis.fetch = async u => { hits++; await new Promise(r => setTimeout(r, 30)
   u = String(u); return { ok: true, status: 200, text: async () => (u.includes('l400') ? estado.l : u.includes('dinamica') ? DIN : u.includes('mara') ? MARA : 'x') }; };
 const { API: A, setDB } = await import('../supabase/functions/api/core.js');
 const pg = new PGlite();
-for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql', '20260105000000_diferencias.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql', '20260105000000_diferencias.sql', '20260106000000_incidentes.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const wrap = c => ({ q: async (t, p = []) => (await c.query(t, p)).rows, tx: fn => c.transaction(tx => fn(wrap(tx))) });
 setDB(wrap(pg));
 const t = (await A.authCrearPrimera('ruth', 'Ruth', 'secreto1')).token;

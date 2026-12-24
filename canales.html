@@ -301,7 +301,13 @@ function abrir(i){S.cur=S.fos[i];if(S.cur.fo){const k0=kc();gq('getAcumulado',S.
 function menu(){
  if(S.items.length&&!S.edit&&!confirm('Hay códigos sin finalizar en esta paleta. Si sale se perderán. ¿Salir al menú?'))return;
  cerrar();S.items=[];S.edit=null;S.hu='';show('lista');renderFOs();cargarFOs(true)}
-async function reabrir(){cerrar();const r=await g('reabrirFase',S.cur.fase,S.user);if(!r.ok)return alert(r.msg);toast('Fase reabierta');cargarFOs(true)}
+async function reabrir(){cerrar();const dv=S.cur.fo?await g('getDifViaje',S.cur.fase,S.cur.fo):null,ab=dv?dv.items.filter(i=>i.situacion==='PENDIENTE').length:0;
+ if(!ab)return reabrir2('');
+ modal(`<h1>Reabrir la fase</h1><p style="font-size:14px;line-height:1.4">Esta fase se cerró con <b>${ab}</b> diferencia(s). ¿Por qué la reabres?</p>
+ <button class="btn" style="margin-bottom:8px" onclick="reabrir2('CONTEO')">Me equivoqué al contar o digitar (o cerré antes de terminar)</button>
+ <button class="btn k" onclick="reabrir2('REAL')">Voy a corregir una diferencia real: se encontró, repuso o retiró mercadería</button>
+ <p style="font-size:12px;color:#888">Si fue un error tuyo de conteo, no se cuenta como error del picking.</p>`)}
+async function reabrir2(m){cerrar();const r=await g('reabrirFase',S.cur.fase,S.user,m);if(!r.ok)return alert(r.msg);toast('Fase reabierta');cargarFOs(true)}
 
 /* ===== VALIDAR (HU primero, luego los códigos de esa paleta) ===== */
 function validar(){cerrar();const c=S.cur;

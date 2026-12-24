@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const { API, setDB } = await import('../supabase/functions/api/core.js');
 
 const pg = new PGlite();
-for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql', '20260105000000_diferencias.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql', '20260105000000_diferencias.sql', '20260106000000_incidentes.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const wrap = c => ({ q: async (t, p = []) => (await c.query(t, p)).rows, tx: fn => c.transaction(tx => fn(wrap(tx))) });
 setDB(wrap(pg));
 const ok = (c, m) => console.log((c ? '  ✔ ' : '  ✘ ') + m);
@@ -43,6 +43,21 @@ assert.equal(rs.valor, 0); assert.equal(rs.tipo, 'Error de Picking'); ok2('repor
 await A.adminDifGuardar(t, '5001', '1000170001', '100002', { reportado: 'Analista', accion: 'Se repuso la mercadería', area: 'Modulado', tipo_error: 'Error de Picking' });
 const R2 = await A.adminReporteDif(t, hoy, hoy), r2 = R2.filas.find(x => x.codigo === '100002'); assert.deepEqual([r2.reportado, r2.accion, r2.area, r2.tipo], ['Analista', 'Se repuso la mercadería', 'Modulado', 'Error de Picking']); ok2('asistente completa reportado / acción / área');
 await A.difListasSet(t, { LISTA_ACCION: 'Una\nDos' }); assert.deepEqual((await A.getListasDif()).accion, ['Una', 'Dos']); ok2('listas editables');
+// --- el viaje se SUBSANA (se encuentra la mercadería) y queda cuadrado: el error debe seguir en el reporte ---
+await A.reabrirFase('5001', 'ANA', 'REAL');
+await A.guardarPaleta(f, 3, [{ codigo: '100002', desc: 'AZUCAR 1KG', cant: 10 }], 'HUD00004');
+await A.finalizar(0, '5001');
+const R3 = await A.adminReporteDif(t, hoy, hoy), s2 = R3.filas.find(x => x.codigo === '100002'), s3 = R3.filas.find(x => x.codigo === '100003');
+assert.ok(s2, 'el faltante subsanado sigue en el reporte'); assert.equal(s2.situacion, 'SUBSANADO'); assert.equal(s2.status, 'FALTANTE'); assert.equal(s2.cant, 10); assert.equal(s2.valor, -122.5);
+assert.match(s2.colaborador, /JUAN PEREZ/, 'atribuido por el picking del código'); assert.equal(s2.accion, 'Se repuso la mercadería'); assert.equal(s3.situacion, 'PENDIENTE');
+assert.equal((await A.getDifViaje('5001', '1000170001')).items.find(i => i.codigo === '100002').situacion, 'SUBSANADO'); ok2('subsanado: el viaje queda cuadrado pero el incidente se conserva (SUBSANADO) con su valor y responsable');
+// --- ME EQUIVOQUÉ AL CONTAR: reabro por error de conteo, corrijo y cierro: esa diferencia NO es un error real ---
+await A.reabrirFase('5001', 'ANA', 'CONTEO');
+await A.guardarPaleta({ ...f, user: 'ANA', motivo: 'Me equivoqué al contar' }, 2, [{ codigo: '100002', desc: 'AZUCAR 1KG', cant: 30 }, { codigo: '100003', desc: 'EXTRA', cant: 5 }], 'HUD00002');
+await A.finalizar(0, '5001');
+const R4 = await A.adminReporteDif(t, hoy, hoy); assert.equal(R4.filas.some(x => x.codigo === '100003'), false, 'error de conteo no figura'); assert.ok(R4.filas.some(x => x.codigo === '100002'), 'la diferencia real sigue');
+assert.equal((await pg.query("select situacion from incidentes where codigo='100003'")).rows[0].situacion, 'DESCARTADO'); ok2('reapertura por error de conteo: la diferencia se descarta sola (no es error)');
+await A.adminIncidenteDescartar(t, '5001', '100002'); assert.equal((await A.adminReporteDif(t, hoy, hoy)).filas.length, 0); ok2('descartar a mano un incidente que no era error');
 await A.authLogin('x', 'y').catch(() => 0);
 await A.cuentasGuardar(t, { usuario: 'val', nombre: 'Val', rol: 'validador', clave: 'clave123' }); const tv = (await A.authLogin('val', 'clave123')).token;
 await assert.rejects(() => A.adminReporteDif(tv, hoy, hoy), /permiso/i); await assert.rejects(() => A.adminDifGuardar(tv, '5001', 'x', '1', {}), /permiso/i); await assert.rejects(() => A.difListasSet(tv, {}), /administr/i); ok2('el validador no accede al reporte');
