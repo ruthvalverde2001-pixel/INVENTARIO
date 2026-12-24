@@ -1,0 +1,107 @@
+-- INVENTARIO CANALES · esquema (equivale a las hojas del libro VALIDACION CANALES OUT)
+-- Todas las tablas tienen RLS activado SIN políticas: nadie entra por la API REST pública (anon).
+-- La app solo accede desde la Edge Function `api`, que se conecta con el rol de base de datos.
+
+-- ===== Tablas de referencia (antes: hojas que se pegaban/actualizaban a mano) =====
+create table validadores (ord bigserial primary key, nombre text not null);
+
+create table mara (                      -- hoja MARA
+  ord bigserial primary key,
+  codigo text not null, descripcion text, ean text, uma text,
+  cama_x_pqt double precision, pal_pqt double precision      -- "CAMA x PQT" y "CONVERSION PAL / PQT"
+);
+create index on mara (codigo);
+create index on mara (ean);
+
+create table dinamica_drive (            -- hoja DINAMICA DRIVE (el FO real puede venir solo en la 1ra fila del grupo)
+  ord bigserial primary key,
+  fo_real text, fase text, canal_sistema text, canal_fisico text, status text, cono text, stock_cargado text
+);
+
+create table drive_viajes (              -- hoja DRIVE (cliente, transportista, placa, rampa, cita)
+  ord bigserial primary key,
+  gestion text, fo_real text, cliente text, transportista text, placa text, rampa text, fecha_cita text, hora_cita text
+);
+create index on drive_viajes (fo_real);
+
+create table picadores (usuario text primary key, nombre text, supervisor text);          -- hoja PICADORES
+
+create table usuarios (                  -- hoja USUARIOS (colaboradores)
+  ord bigserial primary key,
+  supervisor text, usuario_asignado text, apellido text, nombre text, cargo text, grupo text
+);
+
+create table stock_entregas (            -- hoja STOCK ENTREGAS
+  ord bigserial primary key,
+  entrega text, material text, denominacion text,
+  cantidad_entrega double precision, peso_total text, un_medida_venta text,
+  fo text, fase text,
+  extra jsonb not null default '{}'::jsonb   -- cualquier otra columna del archivo
+);
+create index on stock_entregas (fo);
+
+create table picking (                   -- hoja PICKING (orden estándar de 20 columnas)
+  ord bigserial primary key,
+  fase text, tarea text, orden text, status text, clase_proceso text, hu text, producto text, descripcion text,
+  ctd_prev double precision, ctd_dif double precision, ctd_real double precision,
+  fe_caducidad text, fe_prefer_consum text, lote text, confirmado_por text, fecha_confirmacion text, hora_confirmacion text,
+  peso text, cola text, fo text
+);
+create index on picking (fase);
+create index on picking (fo);
+
+create table hojas_apoyo (               -- MONITOR, DOCUMENTO, CRUCE FASE ENTREGA (se guardan tal cual, por encabezado)
+  ord bigserial primary key, hoja text not null, datos jsonb not null
+);
+create index on hojas_apoyo (hoja);
+
+-- ===== Tablas que escribe la app =====
+create table estados (                   -- hoja ESTADOS: una fila por FASE
+  ord bigserial primary key,
+  fase text not null unique, fo text, estado text, validador text, f_y_h_inicio text, f_y_h_fin text, comentario text,
+  canal_sistema text, canal_fisico text, cono text, alta text,
+  paletas integer, bultos integer, faltantes_fo integer, sobrantes_fo integer, no_pertenecen integer,
+  fin_modulado text, modulado_por text, ajustado text, t_validacion_min integer, t_modulado_min integer
+);
+create index on estados (fo);
+
+create table registros (                 -- hoja REGISTROS: una fila por código dentro de una paleta
+  ord bigserial primary key,
+  fo text, fase text, canal_sistema text, canal_fisico text, paleta integer, codigo text, descripcion text,
+  cantidad double precision, comentario text, hu text, f_y_h_registro text
+);
+create index on registros (fo);
+create index on registros (fase, paleta);
+
+create table resultados (                -- hoja RESULTADOS: foto final de cada fase al cerrarla
+  ord bigserial primary key,
+  fecha_cierre text, validador text, fo text, fase text, canal_sistema text, canal_fisico text, codigo text, descripcion text,
+  esperado double precision, registrado double precision, diferencia double precision, status text, cono text
+);
+create index on resultados (fo);
+
+create table comentarios_codigo (        -- hoja COMENTARIOS CODIGO (incluye los ajustes por capacidad)
+  ord bigserial primary key,
+  fase text not null, fo text, codigo text not null, descripcion text, comentario text, usuario text, f_y_h text,
+  unique (fase, codigo)
+);
+create index on comentarios_codigo (fo);
+
+create table ajustes (                   -- hoja AJUSTES
+  ord bigserial primary key,
+  f_y_h text, fo text, fase text, paleta integer, codigo text, descripcion text,
+  antes double precision, despues double precision, diferencia double precision, motivo text, usuario text, picking_usuarios text
+);
+create index on ajustes (fo);
+
+create table limites_paletas (fo text primary key, limite integer, usuario text, f_y_h text);   -- hoja LIMITES PALETAS
+create table viajes (fo text primary key, despachador text, usuario text, f_y_h text);          -- hoja VIAJES
+
+-- ===== Seguridad: RLS activo y sin políticas =====
+do $$
+declare t text;
+begin
+  for t in select tablename from pg_tables where schemaname = 'public' loop
+    execute format('alter table public.%I enable row level security', t);
+  end loop;
+end $$;

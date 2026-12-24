@@ -39,3 +39,5 @@ variar); el FO sale de la fase vía Drive.
 - Agrega a la hoja MARA una columna **PRECIO** (precio por la misma unidad de la columna UMA). Las listas de opciones se editan en Ajustes.
 - Requiere la migración `20260105000000_diferencias.sql` (se aplica con «Desplegar Supabase»).
 - Ajustes → **Medir velocidad** muestra cuánto tarda el servidor y cuánto la red.
+
+- **Importante**: el reporte guarda cada diferencia *en el momento en que se cierra el viaje con ella* (tabla `incidentes`). Si luego se busca la mercadería, se repone o se retira y el viaje queda cuadrado, el error sigue en el reporte con situación **SUBSANADO**. Requiere la migración `20260106000000_incidentes.sql`.

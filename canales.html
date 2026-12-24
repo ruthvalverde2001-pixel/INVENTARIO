@@ -491,7 +491,7 @@ function coment(){
 async function cargarDvj(){const r=S.cur.fo?await gq('getDifViaje',S.cur.fase,S.cur.fo):null,b=$('dvj');if(!b)return;
  if(!r){b.innerHTML='';return}
  if(!r.items.length){b.innerHTML='<small style="color:#2e7d32;font-weight:700">✔ Sin diferencias en este viaje</small>';return}
- b.innerHTML='<b style="font-size:13px">Diferencias del viaje · indique el tipo de error</b>'+r.items.map(i=>`<div style="margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:10px"><div style="font-size:13px"><b>${esc(i.codigo)}</b> ${esc(i.desc)}</div><div style="font-size:12px;color:${i.status==='FALTANTE'?'#c00':'#b26a00'};font-weight:700;margin:2px 0 4px">${i.status==='FALTANTE'?'FALTA '+(-i.dif):'SOBRA '+i.dif}</div>
+ b.innerHTML='<b style="font-size:13px">Diferencias detectadas · indique el tipo de error (aunque ya se hayan subsanado)</b>'+r.items.map(i=>`<div style="margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:10px"><div style="font-size:13px"><b>${esc(i.codigo)}</b> ${esc(i.desc)}</div><div style="font-size:12px;color:${i.status==='FALTANTE'?'#c00':'#b26a00'};font-weight:700;margin:2px 0 4px">${i.status==='FALTANTE'?'FALTA '+(-i.dif):'SOBRA '+i.dif}${i.situacion==='SUBSANADO'?' · <span style="color:#2e7d32">✔ subsanado</span>':''}</div>
  <select class="dvs" data-c="${esc(i.codigo)}" style="padding:8px;font-size:14px;width:100%"><option value="">Tipo de error…</option>${r.listas.tipoError.map(t=>`<option${t===i.tipo?' selected':''}>${esc(t)}</option>`).join('')}</select></div>`).join('')}
 async function guardarCom(){const r=document.querySelector('input[name=cm]:checked');if(!r)return toast('Seleccione un comentario');
  await g('guardarComentario',0,S.cur.fase,r.value+($('ctxt').value?' - '+$('ctxt').value:''));
