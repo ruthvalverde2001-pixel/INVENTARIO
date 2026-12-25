@@ -60,3 +60,7 @@ Menú **Trazabilidad de picking** (administradora y asistente): elige un rango d
 
 - En el detalle de un código, «Corregir cantidades en PALETAS» abre solo las paletas que contienen ese código (con enlace «Ver todas las paletas»).
 - En REGISTROS hay un botón **SEGUIR VALIDANDO** mientras la fase no esté cerrada.
+
+## Subsanar corrigiendo las paletas
+
+En «Subsanar diferencias» cada código muestra si **ahora** cuadra y tiene el botón «Corregir paletas de este código»: abre solo las paletas de ese código, editables aunque la fase esté cerrada (la validación no se reabre), y el botón «Volver a subsanar» regresa a elegir los motivos. Al terminar, la constancia queda cuadrada pero la diferencia detectada se sigue reportando. La migración `20260107` agrega columnas de `incidentes` que podían faltar.

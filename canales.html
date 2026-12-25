@@ -154,7 +154,7 @@ td{padding:10px;border-bottom:1px solid #dde;font-size:14px}.ic{border:0;backgro
  <div id="rchips"></div>
  <table id="acT"><thead><tr><th>CÓDIGO</th><th>BULTOS</th><th>STATUS</th></tr></thead><tbody id="ac"></tbody></table>
  <div id="acp" style="display:none"></div>
- <button class="btn" id="seguirV" style="display:none;margin-top:12px" onclick="validar()">▶ SEGUIR VALIDANDO</button></div>
+ <button class="btn" id="seguirV" style="display:none;margin-top:12px" >▶ SEGUIR VALIDANDO</button></div>
 
 <!-- CRUCE HU -->
 <div id="cruce" class="s" style="padding-bottom:80px"><h1>CRUCE POR HU Y PALETAS</h1>
@@ -375,7 +375,7 @@ function peInit(d){const fa=S.cur.fase,P={};
  Object.values(P).forEach(p=>{p.huOrig=p.hu;p.orig={};p.items.forEach(x=>p.orig[x.codigo]=x.cant)});S.pe=P;S.peD=d}
 function peCambio(k){const p=S.pe[k],o=p.orig,n={};p.items.forEach(x=>n[x.codigo]=x.cant);
  return Object.keys(o).some(c=>n[c]!==o[c])||Object.keys(n).some(c=>!(c in o))}
-function palCards(d){if(S.peD!==d||!S.pe)peInit(d);const ed=S.cur.est!=='CERRADO',P=S.pe,F=S.palFiltro,ks=Object.keys(P).map(Number).filter(k=>!F||P[k].orig[F]!==undefined||P[k].items.some(x=>x.codigo===F)).sort((a,b)=>a-b);
+function palCards(d){if(S.peD!==d||!S.pe)peInit(d);const ed=S.cur.est!=='CERRADO'||S.subModo===S.cur.fase,P=S.pe,F=S.palFiltro,ks=Object.keys(P).map(Number).filter(k=>!F||P[k].orig[F]!==undefined||P[k].items.some(x=>x.codigo===F)).sort((a,b)=>a-b);
  const banner=F?`<div style="background:#fff3cd;border:1px solid #e0c060;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px">Mostrando solo las paletas con el código <b>${esc(F)}</b> (${ks.length}). <a href="#" onclick="palTodas();return false" style="font-weight:700">Ver todas las paletas</a></div>`:'';
  return banner+ks.map(k=>{const p=P[k],tot=p.items.reduce((t,x)=>t+(+x.cant||0),0);
   return `<div class="pc pe"><div class="h"><span>PALETA ${k}</span><span id="pt${k}">${tot} bultos</span></div>
@@ -406,7 +406,7 @@ function pintarReg(d){S.lines=d.lines;
  $('rh').innerHTML=`FO: ${S.cur.fo} · FASE: ${S.cur.sinFase?'SIN FASE':S.cur.fase}<br><span style="font-weight:400;color:#666">SIST: ${esc(S.cur.sis||'—')} | ${esc(S.cur.fis||'—')}</span> ${conoH(S.cur.cono)}`;
  const v=S.vista,fo=v==='fo',pl=v==='pal',L0=fo?d.vo:d.vf;
  $('vF').classList.toggle('on',v==='fase');$('vO').classList.toggle('on',fo);$('vP').classList.toggle('on',pl);
- $('seguirV').style.display=S.cur.est!=='CERRADO'?'block':'none';
+ {const sv=$('seguirV');sv.style.display=(S.cur.est!=='CERRADO'||S.subModo===S.cur.fase)?'block':'none';sv.textContent=S.subModo===S.cur.fase?'↩ VOLVER A SUBSANAR (elegir motivos)':'▶ SEGUIR VALIDANDO';sv.onclick=S.subModo===S.cur.fase?subsanar:validar}
  $('acT').style.display=pl?'none':'';$('acp').style.display=pl?'block':'none';$('rchips').style.display=pl?'none':'';
  const n=L0.filter(a=>!a.en).length,o=L0.filter(a=>a.otra).length,ok=L0.filter(a=>a.status==='CUADRADO'||a.status==='AJUSTE').length,L=L0.filter(a=>!S.solo||a.status!=='CUADRADO');
  $('nota').innerHTML=(d.pk&&!d.pk.conf?`<b style="color:#d98a00;font-size:13px">⏳ Picking en curso: ${d.pk.ab} tareas abiertas (* = se compara con lo previsto)</b><br>`:d.pk?'<b style="color:#00a862;font-size:13px">✅ Fase confirmada: picking completo</b><br>':'<b style="color:#888;font-size:13px">📋 Aún sin picking: se compara con STOCK ENTREGAS</b><br>')
@@ -481,16 +481,19 @@ function pintarCruce(){
 
 /* ===== CIERRE ===== */
 async function subsanar(){cerrar();const r=await g('getSubsanar',S.cur.fase,S.cur.fo);if(!r||!r.items.length){toast('Sin diferencias por subsanar');return coment()}
- modal(`<h1>SUBSANAR DIFERENCIAS</h1><p style="font-size:13px;margin:0 0 6px;color:#555">Elija el motivo de cada diferencia. Es obligatorio para terminar.</p>
+ modal(`<h1>SUBSANAR DIFERENCIAS</h1><p style="font-size:13px;margin:0 0 6px;color:#555">1) Corrija las paletas para que el viaje quede cuadrado (reponga o retire la mercadería). 2) Elija el motivo de cada diferencia: es obligatorio para terminar y la diferencia se sigue reportando.</p>
  <p style="font-size:13px;margin:0 0 8px">⏱ Tiempo desde el cierre: <b id="tsub">${r.min}</b> min</p>
  ${r.items.map(i=>`<div style="margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:10px"><div style="font-size:13px"><b>${esc(i.codigo)}</b> ${esc(i.desc)}</div>
- <div style="font-size:12px;font-weight:700;color:${i.status==='FALTANTE'?'#c00':'#b26a00'}">${i.status==='FALTANTE'?'FALTA '+(-i.dif):'SOBRA '+i.dif}</div>
+ <div style="font-size:12px;font-weight:700;color:${i.status==='FALTANTE'?'#c00':'#b26a00'}">${i.status==='FALTANTE'?'FALTA '+(-i.dif):'SOBRA '+i.dif}${i.ahora==null?'':i.ahora===0?' · <span style="color:#0a7a3b">ahora CUADRA ✔</span>':' · ahora '+(i.ahora<0?'falta '+(-i.ahora):'sobra '+i.ahora)}</div>
+ <button class="btn k" style="padding:8px;font-size:13px;margin:6px 0 0" onclick="editarSub('${esc(i.codigo)}')">✏️ CORREGIR PALETAS DE ESTE CÓDIGO</button>
  <select class="sbs" data-c="${esc(i.codigo)}" style="padding:9px;font-size:14px;width:100%;margin-top:4px"><option value="">Seleccione el motivo…</option>${i.motivos.map(m=>`<option${m===i.sugerido?' selected':''}>${esc(m)}</option>`).join('')}</select>${i.pista?`<div style="font-size:12px;color:#0b5;margin-top:4px">🔎 ${esc(i.pista)}: sobra en este viaje porque es de otro.</div>`:''}</div>`).join('')}
  <div id="sberr" style="color:#c00;font-size:13px;min-height:18px"></div>
  <button class="btn" onclick="terminarSub()">TERMINAR SUBSANACIÓN</button><button class="btn k" onclick="cerrar()">Subsanar después</button>`);
- clearInterval(window._tsub);let m=r.min;window._tsub=setInterval(()=>{const e=$('tsub');if(!e)return clearInterval(window._tsub);e.textContent=++m},60000)}
+ window._subItems=r.items;clearInterval(window._tsub);let m=r.min;window._tsub=setInterval(()=>{const e=$('tsub');if(!e)return clearInterval(window._tsub);e.textContent=++m},60000)}
+async function editarSub(c){S.subModo=S.cur.fase;await verReg();S.palFiltro=c;setVista('pal',1)}
 async function terminarSub(){const L=[...document.querySelectorAll('.sbs')];if(L.some(x=>!x.value)){L.find(x=>!x.value).focus();$('sberr').textContent='Falta elegir el motivo de '+L.filter(x=>!x.value).map(x=>x.dataset.c).join(', ')+'.';return}
- await g('guardarSubsanar',S.cur.fase,S.cur.fo,L.map(x=>({codigo:x.dataset.c,motivo:x.value})),S.user);clearInterval(window._tsub);toast('Diferencias subsanadas ✔');await cargarFOs(true);S.cur=S.fos.find(x=>x.fase===S.cur.fase)||S.cur;coment()}
+ const nc=(window._subItems||[]).filter(i=>i.ahora!=null&&i.ahora!==0).map(i=>i.codigo);if(nc.length&&!confirm('Todavía hay diferencia en: '+nc.join(', ')+'. ¿Terminar la subsanación así, sin cuadrar esos códigos?'))return;
+ await g('guardarSubsanar',S.cur.fase,S.cur.fo,L.map(x=>({codigo:x.dataset.c,motivo:x.value})),S.user);S.subModo=false;S.palFiltro=null;delete S.cache[kc()];clearInterval(window._tsub);toast('Diferencias subsanadas ✔');await cargarFOs(true);S.cur=S.fos.find(x=>x.fase===S.cur.fase)||S.cur;coment()}
 async function finalizarAud(){
  const d0=await gq('getAcumulado',S.cur.fase,S.cur.fo),sc=0;
  if(!confirm((sc?'⚠️ Hay '+sc+' código(s) con diferencia SIN comentario (toque el código en REGISTROS para comentar).\n\n':'')+'¿Finalizar auditoría de esta fase? Se registrará la hora de fin y el cruce por HU.'))return;

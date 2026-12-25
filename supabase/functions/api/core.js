@@ -279,10 +279,15 @@ async function adminAjustes(t, fo) {
   return rs.map(r => ({ hora: txt_(r[0]), fase: clean(r[2]), pal: Number(r[3]) || 0, codigo: clean(r[4]), desc: String(r[5]), antes: Number(r[6]) || 0, desp: Number(r[7]) || 0, motivo: String(r[9]), usuario: String(r[10]), pick: String(r[11]) })).reverse();
 }
 async function guardarPaleta(f, pal, items, hu) {
+  let cerrada_ = false;
   await db.tx(async d => {
     await lock_(d);
     const er = await d.q('select estado from estados where fase=$1', [String(f.fase)]);
-    if (er.length && er[0].estado === 'CERRADO') throw new Error('La validación de esta fase ya está cerrada. Para cambiar paletas primero hay que reabrirla.');
+    if (er.length && er[0].estado === 'CERRADO') {      // cerrada: solo se puede corregir si hay diferencias por subsanar (la validación no se reabre)
+      const ab = await d.q("select count(*)::int n from incidentes where fase=$1 and situacion='ABIERTO'", [String(f.fase)]);
+      if (!ab[0].n) throw new Error('La validación de esta fase ya está cerrada y no tiene diferencias por subsanar. Para cambiar paletas primero hay que reabrirla.');
+      cerrada_ = true;
+    }
     const h = huN_(hu) || 'SN';
     const prev = (await leerRegistros_(d)).filter(r => clean(r[2]) === String(f.fase) && Number(r[5]) === Number(pal));
     await d.q('delete from registros where fase=$1 and paleta=$2', [String(f.fase), Number(pal)]);
@@ -291,6 +296,7 @@ async function guardarPaleta(f, pal, items, hu) {
     try { await logAjustes_(f, pal, prev, items, h, d); } catch (e) { /* el registro de ajustes no debe frenar el guardado */ }
   });
   const d = await getAcumulado(f.fase, f.fo);
+  if (cerrada_) await refrescarResultados_(f.fase, f.fo, d);
   try { await statsEstado_(f.fase, d); } catch (e) { /* las estadísticas no deben frenar el guardado */ }
   return d;
 }
@@ -1428,13 +1434,24 @@ async function motivos_() {
 }
 const lima_ = s => { const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0)) + 5 * 3600000 : 0; };
 const minDesde_ = s => { const t = lima_(s); return t ? Math.max(0, Math.round((Date.now() - t) / 60000)) : 0; };
+/** Rehace la foto de RESULTADOS con las cantidades actuales (tras corregir paletas al subsanar). No toca los incidentes: lo detectado se sigue reportando. */
+async function refrescarResultados_(fase, fo, d) {
+  fase = String(fase); d = d || await getAcumulado(fase, fo);
+  const p = (await db.q('select fecha_cierre, validador, canal_sistema, canal_fisico, cono from resultados where fase=$1 limit 1', [fase]))[0] || {};
+  await db.tx(async t => {
+    await t.q('delete from resultados where fase=$1', [fase]);
+    await ins(t, 'resultados', ['fecha_cierre', 'validador', 'fo', 'fase', 'canal_sistema', 'canal_fisico', 'codigo', 'descripcion', 'esperado', 'registrado', 'diferencia', 'status', 'cono'],
+      d.vf.map(a => [p.fecha_cierre || now(), p.validador || '', String(fo), fase, p.canal_sistema || '', p.canal_fisico || '', String(a.codigo), a.desc, a.esp, a.reg, a.reg - a.esp, a.status, p.cono || '']));
+  });
+}
 async function getSubsanar(fase, fo) {
   const M = await motivos_(), rows = await db.q("select codigo, descripcion, status_ini, dif_ini, detectado from incidentes where fase=$1 and situacion='ABIERTO' order by codigo", [String(fase)]);
+  let AC = null; try { AC = await getAcumulado(fase, fo); } catch (e) { AC = null; }
   let cr = null; try { if (rows.some(r => ST_INC_(r.status_ini) === 'SOBRANTE')) cr = await getCruceHU(fo); } catch (e) { cr = null; }
   const items = rows.map(r => { const st = ST_INC_(r.status_ini), cod = clean(r.codigo), lst = M.filter(m => m.st === st || m.st === '*');
     const po = st === 'SOBRANTE' && cr && !cr.sinPicking ? (cr.paletas || []).find(p => p.otro && p.items.some(i => i.codigo === cod)) : null;
     const sug = po ? (lst.find(m => m.tipo === 'Confusión de canal') || {}).label || '' : '';
-    return { codigo: cod, desc: r.descripcion, status: st, dif: Number(r.dif_ini) || 0, motivos: lst.map(m => m.label), pista: po ? 'El HU ' + po.huReg + ' pertenece a la FO ' + po.otro.fo + ' · fase ' + po.otro.fase + ' (picó: ' + (po.otro.user || '—') + ')' : '', sugerido: sug }; });
+    return { codigo: cod, desc: r.descripcion, status: st, dif: Number(r.dif_ini) || 0, motivos: lst.map(m => m.label), ahora: (() => { const a = AC && AC.vf.find(x => clean(x.codigo) === cod); return a ? a.reg - a.esp : null; })(), pista: po ? 'El HU ' + po.huReg + ' pertenece a la FO ' + po.otro.fo + ' · fase ' + po.otro.fase + ' (picó: ' + (po.otro.user || '—') + ')' : '', sugerido: sug }; });
   return { items, min: rows.length ? minDesde_(rows[0].detectado) : 0 };
 }
 async function guardarSubsanar(fase, fo, filas, usuario) {
@@ -1442,12 +1459,14 @@ async function guardarSubsanar(fase, fo, filas, usuario) {
   (Array.isArray(filas) ? filas : []).forEach(f => { if (f && f.codigo) sel[clean(f.codigo)] = String(f.motivo || ''); });
   const falta = abiertas.filter(r => !sel[clean(r.codigo)]).map(r => clean(r.codigo));
   if (falta.length) throw new Error('Falta indicar el motivo de: ' + falta.join(', ') + '.');
+  const AC2 = {}; try { (await getAcumulado(fase, fo)).vf.forEach(a => { AC2[clean(a.codigo)] = a.reg - a.esp; }); } catch (e) { }
   for (const r of abiertas) {
     const k = clean(r.codigo), st = ST_INC_(r.status_ini), m = M.find(x => x.label === sel[k] && (x.st === st || x.st === '*'));
     if (!m) throw new Error('Motivo no válido para el código ' + k + '.');
     await difGuardar_(fase, fo, k, { tipo_error: m.tipo, accion: m.accion }, usuario, false);
-    await db.q("update incidentes set situacion='SUBSANADO', motivo=$3, resuelto=$4, resuelto_por=$5, t_sub_min=$6 where fase=$1 and codigo=$2", [fase, k, m.label, now(), String(usuario || ''), minDesde_(r.detectado)]);
+    await db.q("update incidentes set situacion='SUBSANADO', motivo=$3, resuelto=$4, resuelto_por=$5, t_sub_min=$6, dif_actual=$7 where fase=$1 and codigo=$2", [fase, k, m.label, now(), String(usuario || ''), minDesde_(r.detectado), AC2[k] == null ? 0 : AC2[k]]);
   }
+  try { await refrescarResultados_(fase, fo); } catch (e) { }
   return true;
 }
 async function adminIncidenteDescartar(t, fase, codigo) { await adm_(t); await db.q("update incidentes set situacion='DESCARTADO' where fase=$1 and codigo=$2", [String(fase), String(codigo)]); return true; }
