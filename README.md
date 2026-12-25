@@ -64,3 +64,5 @@ Menú **Trazabilidad de picking** (administradora y asistente): elige un rango d
 ## Subsanar corrigiendo las paletas
 
 En «Subsanar diferencias» cada código muestra si **ahora** cuadra y tiene el botón «Corregir paletas de este código»: abre solo las paletas de ese código, editables aunque la fase esté cerrada (la validación no se reabre), y el botón «Volver a subsanar» regresa a elegir los motivos. Al terminar, la constancia queda cuadrada pero la diferencia detectada se sigue reportando. La migración `20260107` agrega columnas de `incidentes` que podían faltar.
+
+Al corregir paletas dentro de «Subsanar» no se pide un segundo motivo: el único motivo que queda en el Reporte de diferencias es el que se elige en «Subsanar» (una vez por diferencia). Poner cantidad **0** quita el código de la paleta (y la paleta se elimina si queda vacía), útil para sobrantes que son de otra FO. Cualquier acción que demore muestra una pantalla azul translúcida con «Procesando…».

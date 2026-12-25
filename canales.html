@@ -216,15 +216,15 @@ td{padding:10px;border-bottom:1px solid #dde;font-size:14px}.ic{border:0;backgro
 
 
 <div id="m" class="mod"><div id="mb"></div></div><div id="toast"></div>
-<div id="busy" style="display:none;position:fixed;inset:0;background:rgba(15,33,80,.7);z-index:99;align-items:center;justify-content:center;flex-direction:column;color:#fff;font-weight:700;text-align:center;padding:24px"><div class="spn"></div><div id="busyt" style="margin-top:16px;font-size:16px"></div></div>
+<div id="busy" style="display:none;position:fixed;inset:0;background:rgba(25,70,170,.38);backdrop-filter:blur(1px);z-index:99;align-items:center;justify-content:center;flex-direction:column;color:#fff;font-weight:700;text-align:center;padding:24px"><div class="spn"></div><div id="busyt" style="margin-top:16px;font-size:16px"></div></div>
 
 <script>
 const $=id=>document.getElementById(id);
 let _b=0,_bt=null;
 const BM={guardarPaleta:'Guardando paleta…',finalizar:'Cerrando validación…',getCruceHU:'Cruzando por HU y paletas…<br><small>Puede tardar unos segundos.</small>',iniciar:'Iniciando…',reabrirFase:'Reabriendo la fase…',finModulado:'Registrando fin del modulado…'};
-function busy(f){if(!BM[f])return false;_b++;if(_b===1)_bt=setTimeout(()=>{$('busyt').innerHTML=BM[f];$('busy').style.display='flex'},300);return true}
+function busy(f,force){const m=BM[f]||(force?'Procesando… un momento':'');if(!m)return false;_b++;if(_b===1)_bt=setTimeout(()=>{$('busyt').innerHTML=m;$('busy').style.display='flex'},120);return true}
 function unbusy(){_b=Math.max(0,_b-1);if(!_b){clearTimeout(_bt);$('busy').style.display='none'}}
-const g=(f,...a)=>{const b=busy(f);return new Promise((ok,ko)=>google.script.run.withSuccessHandler(v=>{if(b)unbusy();ok(v)}).withFailureHandler(e=>{if(b)unbusy();alert(e.message);ko(e)})[f](...a))};
+const g=(f,...a)=>{const b=busy(f,true);return new Promise((ok,ko)=>google.script.run.withSuccessHandler(v=>{if(b)unbusy();ok(v)}).withFailureHandler(e=>{if(b)unbusy();alert(e.message);ko(e)})[f](...a))};
 const gq=(f,...a)=>{const b=busy(f);return new Promise(ok=>google.script.run.withSuccessHandler(v=>{if(b)unbusy();ok(v)}).withFailureHandler(()=>{if(b)unbusy();ok(null)})[f](...a))};
 const LOGO=''; /* pega aquí la URL/base64 de tu logo CEVA */
 if(LOGO)$('logo').innerHTML='<img src="'+LOGO+'" style="height:70px">';
@@ -376,17 +376,17 @@ function peInit(d){const fa=S.cur.fase,P={};
 function peCambio(k){const p=S.pe[k],o=p.orig,n={};p.items.forEach(x=>n[x.codigo]=x.cant);
  return Object.keys(o).some(c=>n[c]!==o[c])||Object.keys(n).some(c=>!(c in o))}
 function palCards(d){if(S.peD!==d||!S.pe)peInit(d);const ed=S.cur.est!=='CERRADO'||S.subModo===S.cur.fase,P=S.pe,F=S.palFiltro,ks=Object.keys(P).map(Number).filter(k=>!F||P[k].orig[F]!==undefined||P[k].items.some(x=>x.codigo===F)).sort((a,b)=>a-b);
- const banner=F?`<div style="background:#fff3cd;border:1px solid #e0c060;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px">Mostrando solo las paletas con el código <b>${esc(F)}</b> (${ks.length}). <a href="#" onclick="palTodas();return false" style="font-weight:700">Ver todas las paletas</a></div>`:'';
- return banner+ks.map(k=>{const p=P[k],tot=p.items.reduce((t,x)=>t+(+x.cant||0),0);
+ const SUBM=S.subModo===S.cur.fase,banner0=SUBM?`<div style="background:#e3f0ff;border:1px solid #8bb4ee;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px"><b>Estás subsanando.</b> Corrige la cantidad (ponga <b>0</b> para quitar un código, p. ej. una paleta de otra FO) y GUARDE. El motivo se elige una sola vez, al volver a «Subsanar».</div>`:'',banner1=F?`<div style="background:#fff3cd;border:1px solid #e0c060;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px">Mostrando solo las paletas con el código <b>${esc(F)}</b> (${ks.length}). <a href="#" onclick="palTodas();return false" style="font-weight:700">Ver todas las paletas</a></div>`:'';
+ return banner0+banner1+ks.map(k=>{const p=P[k],tot=p.items.reduce((t,x)=>t+(+x.cant||0),0);
   return `<div class="pc pe"><div class="h"><span>PALETA ${k}</span><span id="pt${k}">${tot} bultos</span></div>
   ${ed?`<div style="display:flex;gap:8px;align-items:center;margin:6px 0 2px"><small style="font-weight:700;color:#555">HU</small><input id="hh${k}" type="text" value="${esc(p.hu)}" autocapitalize="characters" style="text-transform:uppercase;font-weight:700" oninput="peHu(${k},this.value)"></div>`:`<small>HU: <b>${esc(p.hu)}</b></small>`}
   ${p.items.map((x,i)=>ed?`<div class="l"><span><b>${esc(x.codigo)}</b><div class="dsc">${esc(x.desc)}</div></span><input class="qi" type="text" inputmode="numeric" value="${x.cant}" oninput="this.value=this.value.replace(/\D/g,'');peQ(${k},${i},this.value)"><button class="ic" onclick="peDel(${k},${i})">🗑️</button></div>`
    :`<div class="it"><b>${esc(x.codigo)}</b> ×${x.cant}<div class="dsc">${esc(x.desc)}</div></div>`).join('')}
   ${ed?`<div class="ad"><input id="nc${k}" type="text" inputmode="numeric" autocomplete="off" placeholder="+ Código o EAN" onkeydown="if(event.key==='Enter'){event.preventDefault();$('nq${k}').focus()}"><input id="nq${k}" type="text" inputmode="numeric" placeholder="Cant." oninput="this.value=this.value.replace(/\D/g,'')" onkeydown="if(event.key==='Enter'){event.preventDefault();peAdd(${k})}"><button class="mn" onclick="peAdd(${k})">Agregar</button></div>
-  <div id="pm${k}" style="display:${peCambio(k)?'block':'none'};margin-top:8px"><select id="pms${k}" style="font-size:13px;padding:8px"><option value="">¿Por qué cambia la paleta?</option>${MOTAJ.map(x=>`<option>${x}</option>`).join('')}</select></div>
+  <div id="pm${k}" style="display:${peCambio(k)&&!SUBM?'block':'none'};margin-top:8px"><select id="pms${k}" style="font-size:13px;padding:8px"><option value="">¿Por qué cambia la paleta?</option>${MOTAJ.map(x=>`<option>${x}</option>`).join('')}</select></div>
   <button class="btn" style="margin:8px 0 0;padding:10px" onclick="peSave(${k})">GUARDAR PALETA ${k}</button>`:''}</div>`}).join('')||'<p style="text-align:center;color:#888">Aún no hay paletas registradas</p>'}
 function peHu(k,v){S.pe[k].hu=huN(v)||''}
-function peQ(k,i,v){const p=S.pe[k];p.items[i].cant=Math.round(+v)||0;$('pt'+k).textContent=p.items.reduce((t,x)=>t+(+x.cant||0),0)+' bultos';const m=$('pm'+k);if(m)m.style.display=peCambio(k)?'block':'none'}
+function peQ(k,i,v){const p=S.pe[k];p.items[i].cant=Math.round(+v)||0;$('pt'+k).textContent=p.items.reduce((t,x)=>t+(+x.cant||0),0)+' bultos';const m=$('pm'+k);if(m)m.style.display=peCambio(k)&&S.subModo!==S.cur.fase?'block':'none'}
 function peDel(k,i){S.pe[k].items.splice(i,1);$('acp').innerHTML=palCards(S.peD)}
 async function peAdd(k){const c=($('nc'+k).value||'').trim(),q=Math.round(+$('nq'+k).value);
  if(!c)return toast('Escriba o escanee el código');if(!(q>0))return toast('Ingrese la cantidad');
@@ -394,11 +394,11 @@ async function peAdd(k){const c=($('nc'+k).value||'').trim(),q=Math.round(+$('nq
  const p=S.pe[k],x=p.items.find(z=>z.codigo===m.codigo);if(x)x.cant+=q;else p.items.push({codigo:m.codigo,desc:m.desc,cant:q});
  $('acp').innerHTML=palCards(S.peD);toast('Agregado '+m.codigo+' ×'+q+' · falta GUARDAR PALETA '+k)}
 async function peSave(k){const p=S.pe[k];
- if(!p.items.length)return alert('La paleta quedó sin códigos.');
- if(p.items.some(x=>!(x.cant>0)))return toast('Todas las cantidades deben ser mayores que 0');
+ p.items=p.items.filter(x=>x.cant>0);
+ if(!p.items.length&&!confirm('La paleta '+k+' quedará sin códigos: se ELIMINA del viaje. ¿Continuar?'))return;
  const hu=huN(p.hu);if(!hu)return toast('Falta el HU de la paleta (o SN)');p.hu=hu;
  const qch=peCambio(k);if(!qch&&hu===p.huOrig)return toast('No hay cambios en la paleta '+k);
- const mot=qch?$('pms'+k).value:'Cambio de HU';if(!mot)return toast('Seleccione por qué cambia la paleta');
+ const sub=S.subModo===S.cur.fase,mot=qch?(sub?'Subsanación (corrección de paletas)':$('pms'+k).value):'Cambio de HU';if(!mot)return toast('Seleccione por qué cambia la paleta');
  const f={fase:S.cur.fase,fo:S.cur.fo,sis:S.cur.sis,fis:S.cur.fis,user:S.user,motivo:mot};
  const d=await g('guardarPaleta',f,k,p.items.map(x=>({codigo:x.codigo,desc:x.desc,cant:x.cant})),p.hu);
  if(d){S.cache[kc()]=d;invalidar(f.fo,kc());S.lines=d.lines;pintarReg(d);toast('Paleta '+k+' guardada ✔')}}
