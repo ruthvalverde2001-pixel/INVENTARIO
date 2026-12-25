@@ -153,7 +153,8 @@ td{padding:10px;border-bottom:1px solid #dde;font-size:14px}.ic{border:0;backgro
  <p id="nota" style="text-align:center;font-size:12px;color:#888;margin:-8px 0 6px"></p>
  <div id="rchips"></div>
  <table id="acT"><thead><tr><th>CÓDIGO</th><th>BULTOS</th><th>STATUS</th></tr></thead><tbody id="ac"></tbody></table>
- <div id="acp" style="display:none"></div></div>
+ <div id="acp" style="display:none"></div>
+ <button class="btn" id="seguirV" style="display:none;margin-top:12px" onclick="validar()">▶ SEGUIR VALIDANDO</button></div>
 
 <!-- CRUCE HU -->
 <div id="cruce" class="s" style="padding-bottom:80px"><h1>CRUCE POR HU Y PALETAS</h1>
@@ -265,6 +266,7 @@ function cardFase(f,i){const p=PKT[f.pk]||['ab',f.pk];
  return `<div class="card" onclick="abrir(${i})"><div class="t"><span>${f.sinFase?'SIN FASE AÚN':'FASE: '+f.fase}</span><span class="st ${f.est}">${f.est}</span></div>
  <div class="g">SIST: ${esc(f.sis||'—')} | ${esc(f.fis||'—')} ${conoH(f.cono)}</div><div><b>VALIDADOR</b>: <span class="g">${f.val||'Sin asignar'}</span></div>${f.ini?'<div class="g" style="font-size:12px">Inicio: '+f.ini+(f.fin?' · Fin: '+f.fin:'')+'</div>':''}
  ${f.pal?`<div style="font-size:13px;font-weight:700;margin-top:4px">📦 ${f.pal} paleta${f.pal===1?'':'s'} · ${f.bul} bulto${f.bul===1?'':'s'} registrados</div>`:''}
+ ${f.sub?`<div style="font-size:13px;font-weight:700;color:#c00;margin-top:4px">⚠ SUBSANAR ${f.sub} DIFERENCIA${f.sub===1?'':'S'}</div>`:''}
  <div class="pk ${p[0]}">${p[1]}${f.pk==='EN CURSO'?' · '+f.ab+' tareas abiertas':''}</div></div>`}
 /* paletas de la FO vs límite que fija el asistente de despacho */
 const MODC='#0f766e';
@@ -297,17 +299,12 @@ function abrir(i){S.cur=S.fos[i];if(S.cur.fo){const k0=kc();gq('getAcumulado',S.
  const c=S.cur.est==='CERRADO';
  modal(`<h1>¿Qué desea hacer?</h1><button class="btn" ${c?'disabled style="opacity:.4"':''} onclick="validar()">VALIDAR</button>
  <button class="btn" ${S.cur.fo?'':'disabled style="opacity:.4"'} onclick="verReg()">REGISTROS</button>
- <button class="btn b" ${c?'':'disabled style="opacity:.4"'} onclick="coment()">COMENTARIO</button>${c?'':'<p style="text-align:center;font-size:12px;color:#888;margin:0">El comentario se habilita al cerrar la validación</p>'}`)}
+ ${c&&S.cur.sub?`<button class="btn r" onclick="subsanar()">SUBSANAR DIFERENCIAS (${S.cur.sub})</button>`:''}
+ <button class="btn b" ${c&&!S.cur.sub?'':'disabled style="opacity:.4"'} onclick="coment()">COMENTARIO</button>${c?(S.cur.sub?'<p style="text-align:center;font-size:12px;color:#c00;margin:0">Primero subsane las diferencias</p>':''):'<p style="text-align:center;font-size:12px;color:#888;margin:0">El comentario se habilita al cerrar la validación</p>'}`)}
 function menu(){
  if(S.items.length&&!S.edit&&!confirm('Hay códigos sin finalizar en esta paleta. Si sale se perderán. ¿Salir al menú?'))return;
  cerrar();S.items=[];S.edit=null;S.hu='';show('lista');renderFOs();cargarFOs(true)}
-async function reabrir(){cerrar();const dv=S.cur.fo?await g('getDifViaje',S.cur.fase,S.cur.fo):null,ab=dv?dv.items.filter(i=>i.situacion==='PENDIENTE').length:0;
- if(!ab)return reabrir2('');
- modal(`<h1>Reabrir la fase</h1><p style="font-size:14px;line-height:1.4">Esta fase se cerró con <b>${ab}</b> diferencia(s). ¿Por qué la reabres?</p>
- <button class="btn" style="margin-bottom:8px" onclick="reabrir2('CONTEO')">Me equivoqué al contar o digitar (o cerré antes de terminar)</button>
- <button class="btn k" onclick="reabrir2('REAL')">Voy a corregir una diferencia real: se encontró, repuso o retiró mercadería</button>
- <p style="font-size:12px;color:#888">Si fue un error tuyo de conteo, no se cuenta como error del picking.</p>`)}
-async function reabrir2(m){cerrar();const r=await g('reabrirFase',S.cur.fase,S.user,m);if(!r.ok)return alert(r.msg);toast('Fase reabierta');cargarFOs(true)}
+async function reabrir(){cerrar();const r=await g('reabrirFase',S.cur.fase,S.user,'CONTEO');if(!r.ok)return alert(r.msg);toast('Fase reabierta');cargarFOs(true)}
 
 /* ===== VALIDAR (HU primero, luego los códigos de esa paleta) ===== */
 function validar(){cerrar();const c=S.cur;
@@ -370,15 +367,17 @@ async function finPaleta(){
   .guardarPaleta(f,n,items,hu))}
 
 /* ===== REGISTROS (cantidades) ===== */
-function setVista(v){S.vista=v;const d=S.cache[kc()];if(d)pintarReg(d)}
+function setVista(v,keep){S.vista=v;if(!keep)S.palFiltro=null;const d=S.cache[kc()];if(d)pintarReg(d)}
+function palTodas(){S.palFiltro=null;const d=S.cache[kc()];if(d)pintarReg(d)}
 /* PALETAS: se ve en qué paleta está cada código y se corrige ahí mismo (mientras la fase no esté cerrada) */
 function peInit(d){const fa=S.cur.fase,P={};
  d.lines.filter(l=>l.fase===fa).forEach(l=>{const p=P[l.pal]=P[l.pal]||{hu:l.hu||'SN',items:[]},x=p.items.find(z=>z.codigo===l.codigo);if(x)x.cant+=l.cant;else p.items.push({codigo:l.codigo,desc:l.desc,cant:l.cant})});
  Object.values(P).forEach(p=>{p.huOrig=p.hu;p.orig={};p.items.forEach(x=>p.orig[x.codigo]=x.cant)});S.pe=P;S.peD=d}
 function peCambio(k){const p=S.pe[k],o=p.orig,n={};p.items.forEach(x=>n[x.codigo]=x.cant);
  return Object.keys(o).some(c=>n[c]!==o[c])||Object.keys(n).some(c=>!(c in o))}
-function palCards(d){if(S.peD!==d||!S.pe)peInit(d);const ed=S.cur.est!=='CERRADO',P=S.pe,ks=Object.keys(P).map(Number).sort((a,b)=>a-b);
- return ks.map(k=>{const p=P[k],tot=p.items.reduce((t,x)=>t+(+x.cant||0),0);
+function palCards(d){if(S.peD!==d||!S.pe)peInit(d);const ed=S.cur.est!=='CERRADO',P=S.pe,F=S.palFiltro,ks=Object.keys(P).map(Number).filter(k=>!F||P[k].orig[F]!==undefined||P[k].items.some(x=>x.codigo===F)).sort((a,b)=>a-b);
+ const banner=F?`<div style="background:#fff3cd;border:1px solid #e0c060;border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px">Mostrando solo las paletas con el código <b>${esc(F)}</b> (${ks.length}). <a href="#" onclick="palTodas();return false" style="font-weight:700">Ver todas las paletas</a></div>`:'';
+ return banner+ks.map(k=>{const p=P[k],tot=p.items.reduce((t,x)=>t+(+x.cant||0),0);
   return `<div class="pc pe"><div class="h"><span>PALETA ${k}</span><span id="pt${k}">${tot} bultos</span></div>
   ${ed?`<div style="display:flex;gap:8px;align-items:center;margin:6px 0 2px"><small style="font-weight:700;color:#555">HU</small><input id="hh${k}" type="text" value="${esc(p.hu)}" autocapitalize="characters" style="text-transform:uppercase;font-weight:700" oninput="peHu(${k},this.value)"></div>`:`<small>HU: <b>${esc(p.hu)}</b></small>`}
   ${p.items.map((x,i)=>ed?`<div class="l"><span><b>${esc(x.codigo)}</b><div class="dsc">${esc(x.desc)}</div></span><input class="qi" type="text" inputmode="numeric" value="${x.cant}" oninput="this.value=this.value.replace(/\D/g,'');peQ(${k},${i},this.value)"><button class="ic" onclick="peDel(${k},${i})">🗑️</button></div>`
@@ -407,6 +406,7 @@ function pintarReg(d){S.lines=d.lines;
  $('rh').innerHTML=`FO: ${S.cur.fo} · FASE: ${S.cur.sinFase?'SIN FASE':S.cur.fase}<br><span style="font-weight:400;color:#666">SIST: ${esc(S.cur.sis||'—')} | ${esc(S.cur.fis||'—')}</span> ${conoH(S.cur.cono)}`;
  const v=S.vista,fo=v==='fo',pl=v==='pal',L0=fo?d.vo:d.vf;
  $('vF').classList.toggle('on',v==='fase');$('vO').classList.toggle('on',fo);$('vP').classList.toggle('on',pl);
+ $('seguirV').style.display=S.cur.est!=='CERRADO'?'block':'none';
  $('acT').style.display=pl?'none':'';$('acp').style.display=pl?'block':'none';$('rchips').style.display=pl?'none':'';
  const n=L0.filter(a=>!a.en).length,o=L0.filter(a=>a.otra).length,ok=L0.filter(a=>a.status==='CUADRADO'||a.status==='AJUSTE').length,L=L0.filter(a=>!S.solo||a.status!=='CUADRADO');
  $('nota').innerHTML=(d.pk&&!d.pk.conf?`<b style="color:#d98a00;font-size:13px">⏳ Picking en curso: ${d.pk.ab} tareas abiertas (* = se compara con lo previsto)</b><br>`:d.pk?'<b style="color:#00a862;font-size:13px">✅ Fase confirmada: picking completo</b><br>':'<b style="color:#888;font-size:13px">📋 Aún sin picking: se compara con STOCK ENTREGAS</b><br>')
@@ -436,7 +436,7 @@ function renderCod(){const c=S.sel,p={};
    return `<div class="pal" onclick="togPal('${key}')"><span>PALETA ${pa}${fa===S.cur.fase?'':' · FASE '+fa}<br><small>HU ${esc(huDe(fa,pa))}</small></span><span>${tot} BULTOS 👁</span></div>`+(S.open===key?detalle(key,c):'')}).join('')||'<p style="text-align:center;color:#888">Aún no está registrado en ninguna paleta</p>';
  modal(`<h1>Código ${c}</h1><div class="dsc" style="text-align:center;margin:-8px 0 12px;font-size:13px">${esc(descCod(c))}</div>`+h
   +(k.length>1?`<div style="text-align:right;font-weight:700;font-size:13px;color:#444;margin:4px 0">Total registrado: ${tt} bultos en ${k.length} paletas</div>`:'')
-  +(k.length&&S.cur.est!=='CERRADO'?`<button class="btn" style="background:#fff;color:var(--navy);border:1.5px solid var(--navy)" onclick="cerrar();setVista('pal')">✏️ Corregir cantidades en PALETAS</button>`:'')
+  +(k.length&&S.cur.est!=='CERRADO'?`<button class="btn" style="background:#fff;color:var(--navy);border:1.5px solid var(--navy)" onclick="cerrar();S.palFiltro='${String(c).replace(/[^\w.-]/g,'')}';setVista('pal',1)">✏️ Corregir cantidades en PALETAS</button>`:'')
   +ajForm(c)+`<button class="btn b" onclick="cerrar()">CERRAR</button><p style="text-align:center;margin:6px 0 0"><a href="#" onclick="menu();return false" style="color:var(--navy)">🏠 Volver al menú</a></p>`)}
 function detalle(key,c){const[fa,pa]=key.split('|'),l=S.lines.filter(x=>x.fase===fa&&x.pal==pa);
  return `<table><tr><th>Código</th><th>Cant</th></tr>${l.map(x=>`<tr class="${x.codigo===c?'hl':''}"><td><b>${x.codigo}</b><div class="dsc">${esc(x.desc)}</div></td><td><b>${x.cant}</b></td></tr>`).join('')}</table>`}
@@ -480,28 +480,33 @@ function pintarCruce(){
  }}
 
 /* ===== CIERRE ===== */
+async function subsanar(){cerrar();const r=await g('getSubsanar',S.cur.fase,S.cur.fo);if(!r||!r.items.length){toast('Sin diferencias por subsanar');return coment()}
+ modal(`<h1>SUBSANAR DIFERENCIAS</h1><p style="font-size:13px;margin:0 0 6px;color:#555">Elija el motivo de cada diferencia. Es obligatorio para terminar.</p>
+ <p style="font-size:13px;margin:0 0 8px">⏱ Tiempo desde el cierre: <b id="tsub">${r.min}</b> min</p>
+ ${r.items.map(i=>`<div style="margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:10px"><div style="font-size:13px"><b>${esc(i.codigo)}</b> ${esc(i.desc)}</div>
+ <div style="font-size:12px;font-weight:700;color:${i.status==='FALTANTE'?'#c00':'#b26a00'}">${i.status==='FALTANTE'?'FALTA '+(-i.dif):'SOBRA '+i.dif}</div>
+ <select class="sbs" data-c="${esc(i.codigo)}" style="padding:9px;font-size:14px;width:100%;margin-top:4px"><option value="">Seleccione el motivo…</option>${i.motivos.map(m=>`<option${m===i.sugerido?' selected':''}>${esc(m)}</option>`).join('')}</select>${i.pista?`<div style="font-size:12px;color:#0b5;margin-top:4px">🔎 ${esc(i.pista)}: sobra en este viaje porque es de otro.</div>`:''}</div>`).join('')}
+ <div id="sberr" style="color:#c00;font-size:13px;min-height:18px"></div>
+ <button class="btn" onclick="terminarSub()">TERMINAR SUBSANACIÓN</button><button class="btn k" onclick="cerrar()">Subsanar después</button>`);
+ clearInterval(window._tsub);let m=r.min;window._tsub=setInterval(()=>{const e=$('tsub');if(!e)return clearInterval(window._tsub);e.textContent=++m},60000)}
+async function terminarSub(){const L=[...document.querySelectorAll('.sbs')];if(L.some(x=>!x.value)){L.find(x=>!x.value).focus();$('sberr').textContent='Falta elegir el motivo de '+L.filter(x=>!x.value).map(x=>x.dataset.c).join(', ')+'.';return}
+ await g('guardarSubsanar',S.cur.fase,S.cur.fo,L.map(x=>({codigo:x.dataset.c,motivo:x.value})),S.user);clearInterval(window._tsub);toast('Diferencias subsanadas ✔');await cargarFOs(true);S.cur=S.fos.find(x=>x.fase===S.cur.fase)||S.cur;coment()}
 async function finalizarAud(){
  const d0=await gq('getAcumulado',S.cur.fase,S.cur.fo),sc=0;
  if(!confirm((sc?'⚠️ Hay '+sc+' código(s) con diferencia SIN comentario (toque el código en REGISTROS para comentar).\n\n':'')+'¿Finalizar auditoría de esta fase? Se registrará la hora de fin y el cruce por HU.'))return;
  if(S.items.length&&!S.edit){await finPaleta();if(S.items.length)return}
  const fase=S.cur.fase;
- S.cur.est='CERRADO';S.items=[];show('lista');renderFOs();coment();toast('Cerrando viaje...');
+ S.cur.est='CERRADO';S.items=[];show('lista');renderFOs();toast('Cerrando viaje...');
  const ok=await gq('finalizar',0,fase);
  if(!ok){S.cur.est='EN PROCESO';renderFOs();cerrar();return alert('No se pudo cerrar el viaje. Intente de nuevo.')}
- toast('Viaje cerrado ✔');cargarFOs(true)}
+ toast('Viaje cerrado ✔');await cargarFOs(true);S.cur=S.fos.find(x=>x.fase===fase)||S.cur;if(S.cur.sub)subsanar();else coment()}
 function coment(){
  if(S.cur.est!=='CERRADO')return modal(`<h1>Cierre el viaje para poder comentar</h1><button class="btn" onclick="cerrar()">OK</button>`);
  modal(`<h1>VIAJE CERRADO<br>COMENTARIO</h1>${COMENT.map(c=>`<label style="display:block;font-weight:400;padding:6px 0"><input type="radio" name="cm" value="${c}" style="width:auto"> ${c}</label>`).join('')}
- <div id="dvj" style="border-top:1px solid #ddd;margin-top:10px;padding-top:8px"><small style="color:#888">Revisando diferencias del viaje…</small></div>
- <textarea id="ctxt" rows="2" placeholder="Detalle (opcional)"></textarea><button class="btn" onclick="guardarCom()">Guardar</button>`);cargarDvj()}
-async function cargarDvj(){const r=S.cur.fo?await gq('getDifViaje',S.cur.fase,S.cur.fo):null,b=$('dvj');if(!b)return;
- if(!r){b.innerHTML='';return}
- if(!r.items.length){b.innerHTML='<small style="color:#2e7d32;font-weight:700">✔ Sin diferencias en este viaje</small>';return}
- b.innerHTML='<b style="font-size:13px">Diferencias detectadas · indique el tipo de error (aunque ya se hayan subsanado)</b>'+r.items.map(i=>`<div style="margin:8px 0;padding:8px;border:1px solid #ddd;border-radius:10px"><div style="font-size:13px"><b>${esc(i.codigo)}</b> ${esc(i.desc)}</div><div style="font-size:12px;color:${i.status==='FALTANTE'?'#c00':'#b26a00'};font-weight:700;margin:2px 0 4px">${i.status==='FALTANTE'?'FALTA '+(-i.dif):'SOBRA '+i.dif}${i.situacion==='SUBSANADO'?' · <span style="color:#2e7d32">✔ subsanado</span>':''}</div>
- <select class="dvs" data-c="${esc(i.codigo)}" style="padding:8px;font-size:14px;width:100%"><option value="">Tipo de error…</option>${r.listas.tipoError.map(t=>`<option${t===i.tipo?' selected':''}>${esc(t)}</option>`).join('')}</select></div>`).join('')}
+ <textarea id="ctxt" rows="2" placeholder="Detalle (opcional)"></textarea><button class="btn" onclick="guardarCom()">Guardar</button>`)}
 async function guardarCom(){const r=document.querySelector('input[name=cm]:checked');if(!r)return toast('Seleccione un comentario');
  await g('guardarComentario',0,S.cur.fase,r.value+($('ctxt').value?' - '+$('ctxt').value:''));
- const dv=[...document.querySelectorAll('.dvs')].filter(x=>x.value).map(x=>({codigo:x.dataset.c,tipo:x.value}));if(dv.length)await g('guardarDifViaje',S.cur.fase,S.cur.fo,dv,(window.platYo&&platYo())||'');cerrar();toast('Comentario guardado · al terminar de acomodar pulse FIN DEL MODULADO',3800)}
+ cerrar();toast('Comentario guardado · al terminar de acomodar pulse FIN DEL MODULADO',3800)}
 </script>
 <script>
 (function(){

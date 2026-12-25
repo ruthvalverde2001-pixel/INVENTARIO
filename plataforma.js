@@ -52,7 +52,7 @@
     const a = (h, t, cl) => '<a href="#' + h + '" class="' + (cl || '') + (r === h ? ' on' : '') + '">' + t + '</a>';
     it.push(a('inicio', '🏠 Inicio'));
     MODULOS.forEach(m => { it.push(a(m.id, m.icono + ' ' + m.nombre)); appsDe(m).forEach(ap => it.push(ap.url ? a('app/' + ap.id, ap.nombre, 'sub') : '<a class="sub off">' + E(ap.nombre) + ' (pronto)</a>')); });
-    if (SES.yo.rol === 'admin' || SES.yo.rol === 'asistente') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('cargas', '📋 Cargas por fase')); it.push(a('reporte', '📊 Reporte de diferencias')); }
+    if (SES.yo.rol === 'admin' || SES.yo.rol === 'asistente') { it.push('<div class="grp">ADMINISTRACIÓN</div>'); it.push(a('cargas', '📋 Cargas por fase')); it.push(a('reporte', '📊 Reporte de diferencias')); it.push(a('traza', '🔎 Trazabilidad de picking')); }
     if (SES.yo.rol === 'admin') { it.push(a('personas', '👥 Personas')); it.push(a('ajustes', '⚙️ Ajustes')); }
     q('#menu').innerHTML = it.join('');
   }
@@ -66,6 +66,7 @@
     if (r.indexOf('app/') === 0) return vistaApp(r.slice(4));
     if (r === 'cargas' && SES.yo.rol !== 'validador') return vistaCargas();
     if (r === 'reporte' && SES.yo.rol !== 'validador') return vistaReporte();
+    if (r === 'traza' && SES.yo.rol !== 'validador') return vistaTraza();
     if (r === 'personas' && SES.yo.rol === 'admin') return vistaPersonas();
     if (r === 'ajustes' && SES.yo.rol === 'admin') return vistaAjustes();
     const m = MODULOS.find(x => x.id === r); if (m) return vistaModulo(m);
@@ -169,7 +170,7 @@
   const iso = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   const COLS = [['MES', 'mes', 12, 'r'], ['SEMANA', 'semana', 12, 'r'], ['FECHA', 'fecha', 12, 'r'], ['FO', 'fo', 13, 'r'], ['FASE', 'fase', 13, 'r'], ['SUPERVISOR', 'supervisor', 16, 'n'], ['AUDITOR', 'auditor', 14, 'n'], ['ÁREA', 'area', 12, 'n'],
     ['USUARIO', 'usuario', 14, 'n'], ['COLABORADOR', 'colaborador', 28, 'n'], ['CÓDIGO', 'codigo', 11, 'n'], ['DESCRIPCIÓN', 'desc', 42, 'n'], ['CANTIDAD', 'cant', 10, 'n'], ['UM', 'uma', 6, 'n'],
-    ['STATUS', 'status', 12, 'r'], ['VALOR NETO', 'valor', 14, 'r'], ['ABS', 'abs', 14, 'r'], ['TIPO DE ERROR', 'tipo', 22, 'g'], ['REPORTADO', 'reportado', 16, 'g'], ['ACCIÓN', 'accion', 30, 'g'], ['SITUACIÓN', 'situacion', 14, 'x']];
+    ['STATUS', 'status', 12, 'r'], ['VALOR NETO', 'valor', 14, 'r'], ['ABS', 'abs', 14, 'r'], ['TIPO DE ERROR', 'tipo', 22, 'g'], ['REPORTADO', 'reportado', 16, 'g'], ['ACCIÓN', 'accion', 30, 'g'], ['SITUACIÓN', 'situacion', 14, 'x'], ['TIEMPO SUBSANACIÓN (min)', 'tsub', 16, 'x']];
   const cargarLib = () => window.ExcelJS ? Promise.resolve() : new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; s.onload = ok; s.onerror = () => ko(new Error('No se pudo cargar el generador de Excel')); document.head.appendChild(s); });
   async function descargarExcel(filas, nombre) {
     try { await cargarLib(); } catch (e) { return descargarCsv(filas, nombre); }
@@ -200,7 +201,7 @@
       q('#rp-xls').disabled = !F.length; const L = D.listas;
       q('#rp-tabla').innerHTML = '<tr><th>Fecha</th><th>FO</th><th>Fase</th><th>Código</th><th>Cant.</th><th>Status</th><th>Valor</th><th>Colaborador</th><th>Supervisor</th><th>Área</th><th>Tipo de error</th><th>Reportado</th><th>Acción</th><th>Situación</th><th></th></tr>' +
         (F.length ? F.map((f, i) => '<tr><td>' + E(f.fecha) + '</td><td>' + E(f.fo) + '</td><td>' + E(f.fase) + '</td><td><b>' + E(f.codigo) + '</b><br><small>' + E(f.desc) + '</small></td><td>' + f.cant + ' ' + E(f.uma) + '</td><td><span class="sello ' + (f.status === 'FALTANTE' ? 'bad' : 'aviso') + '">' + E(f.status) + '</span></td><td>' + (f.precio ? 'S/ ' + f.valor.toFixed(2) : '<small>sin precio</small>') + '</td>' +
-          '<td>' + E(f.colaborador || f.usuario || '—') + '</td><td>' + E(f.supervisor) + '</td><td>' + sel(L.area, f.area, 'area', i) + '</td><td>' + sel(L.tipoError, f.tipo, 'tipo_error', i) + '</td><td>' + sel(L.reportado, f.reportado, 'reportado', i, 1) + '</td><td>' + sel(L.accion, f.accion, 'accion', i, 1) + '</td><td><span class="sello ' + (f.situacion === 'SUBSANADO' ? 'ok' : 'aviso') + '">' + (f.situacion === 'SUBSANADO' ? 'Subsanado' : 'Pendiente') + '</span>' + (f.resuelto ? '<br><small>' + E(f.resuelto) + ' · ' + E(f.resueltoPor) + '</small>' : '') + '</td><td><button class="btn peq gris" data-nd="' + i + '" title="No era un error">✕</button></td></tr>').join('') : '<tr><td colspan="15" style="text-align:center;padding:18px">Sin diferencias en este rango</td></tr>');
+          '<td>' + E(f.colaborador || f.usuario || '—') + '</td><td>' + E(f.supervisor) + '</td><td>' + sel(L.area, f.area, 'area', i) + '</td><td>' + sel(L.tipoError, f.tipo, 'tipo_error', i) + '</td><td>' + sel(L.reportado, f.reportado, 'reportado', i, 1) + '</td><td>' + sel(L.accion, f.accion, 'accion', i, 1) + '</td><td><span class="sello ' + (f.situacion === 'SUBSANADO' ? 'ok' : 'aviso') + '">' + (f.situacion === 'SUBSANADO' ? 'Subsanado' : 'Pendiente') + '</span>' + (f.resuelto ? '<br><small>' + E(f.resuelto) + ' · ' + E(f.resueltoPor) + (f.tsub !== '' ? ' · ' + f.tsub + ' min' : '') + '</small>' : '') + '</td><td><button class="btn peq gris" data-nd="' + i + '" title="No era un error">✕</button></td></tr>').join('') : '<tr><td colspan="15" style="text-align:center;padding:18px">Sin diferencias en este rango</td></tr>');
       q('#rp-tabla').querySelectorAll('[data-nd]').forEach(b => b.onclick = async () => { const f = D.filas[+b.dataset.nd]; if (!confirm('¿Quitar del reporte la diferencia del código ' + f.codigo + ' (fase ' + f.fase + ')? Úsalo solo si no fue un error real.')) return;
         try { await api('adminIncidenteDescartar', T(), f.fase, f.codigo); D.filas.splice(+b.dataset.nd, 1); pintar(); } catch (e) { alert(e.message); } });
       q('#rp-tabla').querySelectorAll('select').forEach(sl => sl.onchange = async () => { const f = D.filas[+sl.dataset.i], k = sl.dataset.k; f[k === 'tipo_error' ? 'tipo' : k] = sl.value;
@@ -211,6 +212,34 @@
       try { D = await api('adminReporteDif', T(), q('#rp-d').value, q('#rp-h').value); pintar(); } catch (e) { q('#rp-res').innerHTML = '<div class="res bad" style="display:block">' + E(e.message) + '</div>'; } finally { b.disabled = false; } };
     q('#rp-xls').onclick = () => { if (D && D.filas.length) descargarExcel(D.filas, 'Diferencias ' + q('#rp-d').value + ' a ' + q('#rp-h').value); };
     q('#rp-go').click();
+  }
+
+
+  /* ---------- trazabilidad de picking (administradora y asistente) ---------- */
+  async function vistaTraza() {
+    const c = cont(), hoy = new Date(), ini = new Date(hoy.getTime() - 6 * 86400000); let D = null;
+    c.innerHTML = cab(' / Trazabilidad de picking', 'Trazabilidad de picking', 'Quién deja paletas sin HU, quién no corta tarea (1 HU en varias paletas) y quién deja paletas que pertenecen a otro viaje. Se cruza por HU y por contenido con el picking de SAP, en los viajes ya cerrados del rango. Cada evento suma puntos de castigo (se configuran en Ajustes).') +
+      '<div class="tarjeta"><div class="barra"><div><label class="etq">Desde (cierre)</label><input type="date" class="campo" id="tz-d" value="' + iso(ini) + '"></div><div><label class="etq">Hasta</label><input type="date" class="campo" id="tz-h" value="' + iso(hoy) + '"></div>' +
+      '<button class="btn" id="tz-go" style="align-self:flex-end">Generar</button><button class="btn gris" id="tz-xls" style="align-self:flex-end" disabled>⬇ Descargar Excel</button></div><div id="tz-res"></div></div>' +
+      '<div style="overflow-x:auto"><table class="tabla" id="tz-res-t"></table></div><div style="overflow-x:auto;margin-top:14px"><table class="tabla" id="tz-det"></table></div>';
+    const pintar = () => {
+      q('#tz-res').innerHTML = '<div class="etq" style="text-transform:none;margin-top:8px"><b>' + D.eventos.length + '</b> eventos en <b>' + D.fos + '</b> FO · puntos: sin HU <b>' + D.pesos.PESO_SIN_HU + '</b>, no cortó tarea <b>' + D.pesos.PESO_NO_CORTO + '</b> (por paleta extra), HU de otro viaje <b>' + D.pesos.PESO_OTRO_VIAJE + '</b></div>' + D.avisos.map(a => '<div class="res bad" style="display:block;margin-top:6px">⚠ ' + E(a) + '</div>').join('');
+      q('#tz-xls').disabled = !D.eventos.length;
+      q('#tz-res-t').innerHTML = '<tr><th>Picador</th><th>Supervisor</th><th>Paletas sin HU</th><th>No cortó tarea</th><th>HU de otro viaje</th><th>Puntos</th></tr>' + (D.resumen.length ? D.resumen.map(r => '<tr><td><b>' + E(r.picador) + '</b></td><td>' + E(r.supervisor) + '</td><td>' + r.sinHu + '</td><td>' + r.noCorto + '</td><td>' + r.otroViaje + '</td><td><b>' + r.puntos + '</b></td></tr>').join('') : '<tr><td colspan="6" style="text-align:center;padding:18px">Sin eventos en este rango</td></tr>');
+      q('#tz-det').innerHTML = D.eventos.length ? '<tr><th>Fecha</th><th>FO</th><th>Fase</th><th>HU</th><th>Paletas</th><th>Evento</th><th>Picador</th><th>Bultos</th><th>Puntos</th><th>Detalle</th></tr>' + D.eventos.map(e => '<tr><td>' + E(e.fecha) + '</td><td>' + E(e.fo) + '</td><td>' + E(e.fase) + '</td><td>' + E(e.hu) + '</td><td>' + E(e.pal) + '</td><td><span class="sello ' + (e.evento === 'PALETA SIN HU' ? 'bad' : 'aviso') + '">' + E(e.evento) + '</span></td><td>' + E(e.picador) + '</td><td>' + e.bultos + '</td><td>' + e.puntos + '</td><td><small>' + E(e.obs) + '</small></td></tr>').join('') : '';
+    };
+    q('#tz-go').onclick = async () => { const b = q('#tz-go'); b.disabled = true; q('#tz-res').innerHTML = '<p class="etq">Cruzando HU con el picking… (puede tardar con muchos viajes)</p>';
+      try { D = await api('adminTrazabilidad', T(), q('#tz-d').value, q('#tz-h').value); pintar(); } catch (e) { q('#tz-res').innerHTML = '<div class="res bad" style="display:block">' + E(e.message) + '</div>'; } finally { b.disabled = false; } };
+    q('#tz-xls').onclick = async () => { if (!D || !D.eventos.length) return; const nom = 'Trazabilidad ' + q('#tz-d').value + ' a ' + q('#tz-h').value;
+      const hojas = [['RESUMEN POR PICADOR', [['PICADOR', 'picador', 30], ['SUPERVISOR', 'supervisor', 18], ['PALETAS SIN HU', 'sinHu', 14], ['NO CORTÓ TAREA', 'noCorto', 14], ['HU DE OTRO VIAJE', 'otroViaje', 16], ['PUNTOS', 'puntos', 10]], D.resumen],
+        ['DETALLE', [['FECHA', 'fecha', 12], ['FO', 'fo', 13], ['FASE', 'fase', 13], ['HU', 'hu', 22], ['PALETAS', 'pal', 12], ['EVENTO', 'evento', 20], ['PICADOR', 'picador', 28], ['USUARIO', 'usuario', 14], ['SUPERVISOR', 'supervisor', 18], ['BULTOS', 'bultos', 10], ['PUNTOS', 'puntos', 10], ['DETALLE', 'obs', 50]], D.eventos]];
+      try { await cargarLib(); } catch (e) { const q2 = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', h = hojas[1]; return bajar(new Blob(['\ufeff' + [h[1].map(x => q2(x[0])).join(';')].concat(h[2].map(f => h[1].map(x => q2(f[x[1]])).join(';'))).join('\r\n')], { type: 'text/csv' }), nom + '.csv'); }
+      const wb = new ExcelJS.Workbook();
+      hojas.forEach(h => { const ws = wb.addWorksheet(h[0], { views: [{ state: 'frozen', ySplit: 1 }] });
+        h[1].forEach((x, i) => { const c = ws.getCell(1, i + 1); c.value = x[0]; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B1F5C' } }; c.alignment = { horizontal: 'center', wrapText: true }; ws.getColumn(i + 1).width = x[2]; });
+        h[2].forEach((f, r) => h[1].forEach((x, i) => { ws.getCell(2 + r, i + 1).value = f[x[1]]; })); ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: h[1].length } }; });
+      bajar(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nom + '.xlsx'); };
+    q('#tz-go').click();
   }
 
   /* ---------- ajustes (solo administradora) ---------- */
@@ -229,10 +258,13 @@
       (cfg.error ? '<div class="res bad">⚠ Último error: ' + E(cfg.error) + '</div>' : '') + '<div class="res" id="aj-res2"></div></div>' +
       '<div class="tarjeta"><h3 style="margin:0 0 4px">Listas del reporte de diferencias</h3><div class="ayuda">Una opción por línea. Las usan el validador (tipo de error) y la asistente (área, reportado, acción). Para valorizar, agrega a la hoja <b>MARA</b> una columna <b>PRECIO</b> (precio por la misma unidad de la columna UMA).</div>' +
       [['LISTA_TIPO_ERROR', 'Tipos de error'], ['LISTA_AREA', 'Áreas'], ['LISTA_REPORTADO', 'Reportado a'], ['LISTA_ACCION', 'Acciones']].map(x => '<label class="etq">' + x[1] + '</label><textarea class="campo" rows="5" id="ls-' + x[0] + '">' + E(LD[x[0]] || '') + '</textarea>').join('') +
+      '<label class="etq">Motivos para subsanar (formato: SOBRANTE o FALTANTE | tipo de error | acción)</label><textarea class="campo" rows="9" id="ls-LISTA_MOTIVOS">' + E(LD.LISTA_MOTIVOS || '') + '</textarea>' +
+      '<label class="etq">Puntos de castigo en la Trazabilidad de picking (los HU sin etiqueta pesan más porque cuesta más identificarlos)</label><div class="barra">' +
+        [['PESO_SIN_HU', 'Paleta sin HU'], ['PESO_NO_CORTO', 'No cortó tarea (por paleta extra)'], ['PESO_OTRO_VIAJE', 'HU de otro viaje']].map(x => '<div><label class="etq">' + x[1] + '</label><input class="campo" type="number" min="0" step="0.5" id="ps-' + x[0] + '" value="' + E((LD.PESOS || {})[x[0]]) + '" style="width:110px"></div>').join('') + '</div>' +
       '<div class="barra"><button class="btn" id="ls-guardar">Guardar listas</button></div><div class="res" id="ls-res"></div></div>';
     const datos = () => ({ DRIVE_CSV_L400: q('#aj-l400').value, DRIVE_CSV_DINAMICA: q('#aj-din').value, DRIVE_CSV_MARA: q('#aj-mara').value });
     q('#aj-guardar').onclick = async () => { const r = q('#aj-res2'); try { await api('platConfigSet', T(), datos()); r.className = 'res ok'; r.textContent = 'Enlaces guardados ✔ (pulsa «Sincronizar ahora» para traer los datos)'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
-    q('#ls-guardar').onclick = async () => { const r = q('#ls-res'), o = {}; ['LISTA_TIPO_ERROR', 'LISTA_AREA', 'LISTA_REPORTADO', 'LISTA_ACCION'].forEach(k => o[k] = q('#ls-' + k).value);
+    q('#ls-guardar').onclick = async () => { const r = q('#ls-res'), o = { PESOS: {} }; ['LISTA_TIPO_ERROR', 'LISTA_AREA', 'LISTA_REPORTADO', 'LISTA_ACCION', 'LISTA_MOTIVOS'].forEach(k => o[k] = q('#ls-' + k).value); ['PESO_SIN_HU', 'PESO_NO_CORTO', 'PESO_OTRO_VIAJE'].forEach(k => o.PESOS[k] = q('#ps-' + k).value);
       try { await api('difListasSet', T(), o); r.className = 'res ok'; r.textContent = 'Listas guardadas ✔'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
     q('#aj-med').onclick = async () => { const r = q('#aj-res2'); r.className = 'res'; r.textContent = 'Midiendo…'; try { const o = []; for (let i = 0; i < 3; i++) { const t0 = performance.now(); await api('adminFases', T()); o.push([Math.round(performance.now() - t0), api.ms]); }
       r.className = 'res ok'; r.innerHTML = o.map((x, i) => 'Prueba ' + (i + 1) + ': total <b>' + x[0] + ' ms</b> · servidor <b>' + (x[1] == null ? 'n/d' : x[1] + ' ms') + '</b>' + (x[1] == null ? '' : ' · red/arranque ' + (x[0] - x[1]) + ' ms')).join('<br>') + '<br><small>Si «servidor» es alto, hay que optimizar consultas; si «red/arranque» es alto, es la región o el arranque en frío de la función.</small>'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };

@@ -43,3 +43,20 @@ variar); el FO sale de la fase vía Drive.
 - **Importante**: el reporte guarda cada diferencia *en el momento en que se cierra el viaje con ella* (tabla `incidentes`). Si luego se busca la mercadería, se repone o se retira y el viaje queda cuadrado, el error sigue en el reporte con situación **SUBSANADO**. Requiere la migración `20260106000000_incidentes.sql`.
 
 - **Qué cuenta como diferencia**: solo lo que queda al *cerrar* el viaje. Corregir paletas mientras validas, o los ajustes por capacidad, no cuentan. Si reabres un viaje cerrado, la app pregunta el motivo: "me equivoqué al contar" (la diferencia se descarta sola) o "corrijo una diferencia real" (queda SUBSANADA).
+
+- **Subsanar diferencias**: al cerrar con diferencias, el validador debe elegir de una lista el motivo de cada una (tipo de error + acción) sin reabrir la validación. Se mide el tiempo desde el cierre hasta terminar. Los motivos se editan en Ajustes (formato `SOBRANTE|Tipo de error|Acción`).
+
+## Trazabilidad de picking
+
+Menú **Trazabilidad de picking** (administradora y asistente): elige un rango de fechas de cierre y se cruzan los HU de cada viaje cerrado contra el picking de SAP.
+
+- **Paleta sin HU**: se identifica el HU por contenido y se castiga al picador (peso alto, cuesta más rastrear).
+- **No cortó tarea**: 1 HU armado en 2 o más paletas; suma puntos por cada paleta extra.
+- **HU de otro viaje**: la etiqueta (o el contenido de una paleta sin HU) pertenece al picking de otra FO. Se cruza entre todas las FO cargadas, así que conviene subir varias fases a la vez. En el viaje es sobrante; al subsanar, la app sugiere «Confusión de canal · Pertenece a otro viaje» y muestra a qué FO/fase pertenece.
+- Los puntos se configuran en **Ajustes** (por defecto 3 / 2 / 2). El Excel trae un resumen por picador y el detalle.
+- Máximo 60 FO por consulta (el cruce lee todo el picking de cada FO).
+
+## Validador
+
+- En el detalle de un código, «Corregir cantidades en PALETAS» abre solo las paletas que contienen ese código (con enlace «Ver todas las paletas»).
+- En REGISTROS hay un botón **SEGUIR VALIDANDO** mientras la fase no esté cerrada.

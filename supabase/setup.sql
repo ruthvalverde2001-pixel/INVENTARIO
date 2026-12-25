@@ -138,6 +138,8 @@ create table if not exists incidentes (
   detectado text, detectado_por text,
   situacion text not null default 'ABIERTO',      -- ABIERTO | SUBSANADO | DESCARTADO (no era error)
   dif_actual double precision, resuelto text, resuelto_por text,
+  motivo text,                                    -- motivo elegido al subsanar (tipo de error · acción)
+  t_sub_min double precision,                     -- minutos desde el cierre hasta terminar de subsanar
   motivo_reapertura text,                         -- CONTEO (me equivoqué al contar/digitar) | REAL (se corrige una diferencia real)
   primary key (fase, codigo)
 );

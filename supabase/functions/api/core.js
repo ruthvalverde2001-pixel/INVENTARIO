@@ -98,7 +98,7 @@ async function leerDin_() {
 
 async function getFOs() {
   await driveAuto_();
-  const [din, pk, cn, LIM, REGS, st, fp] = await Promise.all([leerDin_(), pickStats_(), canal_(), limMap_(), regsAgg_(), stFases_(), foPorFase_()]);
+  const [din, pk, cn, LIM, REGS, st, fp, SUB] = await Promise.all([leerDin_(), pickStats_(), canal_(), limMap_(), regsAgg_(), stFases_(), foPorFase_(), subAgg_()]);
   await syncEstados_(din);
   const PAL = {}, BUL = {};                              // paletas reales (distintas) y bultos por fase, desde REGISTROS
   REGS.forEach(r => { const fa = clean(r.fase); PAL[fa] = Number(r.pal) || 0; BUL[fa] = Number(r.bul) || 0; });
@@ -109,7 +109,7 @@ async function getFOs() {
     const e = E[fa] || [], p = pk[fa], c = cn[fa] || {};
     out.push({ fo: f, fase: fa, sis: sis || c.sis || '', fis: fis || c.fis || '', cono: cono || c.cono || '',
       est: txt_(e[2]) || 'PENDIENTE', val: txt_(e[3]), ini: txt_(e[4]), fin: txt_(e[5]), dia: dia_(e[5]), diaIni: dia_(e[4]), diaAlta: dia_(e[10]), alta: txt_(e[10]),
-      pal: PAL[fa] || 0, bul: BUL[fa] || 0, lim: LIM[clean(f)] || 0,
+      sub: SUB[fa] || 0, pal: PAL[fa] || 0, bul: BUL[fa] || 0, lim: LIM[clean(f)] || 0,
       finMod: txt_(e[16]), modPor: txt_(e[17]), modAj: txt_(e[18]), tVal: (e[19] === '' || e[19] == null) ? '' : Number(e[19]), tMod: (e[20] === '' || e[20] == null) ? '' : Number(e[20]),
       pk: p ? (p.ab ? 'EN CURSO' : 'CONFIRMADA') : (enHoja ? 'SIN PICKING' : 'FUERA DE HOJAS'), ab: p ? p.ab : 0, tar: p ? p.tar : 0, sinFase: esSF_(fa) });
   };
@@ -405,7 +405,7 @@ async function reabrirFase(fase, user, motivo) {
   if (!r) return { ok: false, msg: 'La fase no tiene validación iniciada.' };
   if (r[2] !== 'CERRADO') return { ok: false, msg: 'La fase no está cerrada.' };
   await upd(db, 'estados', 'fase', String(fase), { estado: 'EN PROCESO', validador: String(user || ''), f_y_h_fin: null, fin_modulado: null, modulado_por: null, ajustado: null, t_validacion_min: null, t_modulado_min: null });
-  try { await db.q("update incidentes set motivo_reapertura=$2 where fase=$1 and situacion='ABIERTO'", [String(fase), motivo === 'CONTEO' ? 'CONTEO' : 'REAL']); } catch (e) { }
+  try { await db.q("update incidentes set motivo_reapertura=$2 where fase=$1 and situacion='ABIERTO'", [String(fase), 'CONTEO']); } catch (e) { }
   return { ok: true };
 }
 async function guardarComentario(row, fase, txt) {
@@ -656,7 +656,7 @@ async function adminBorrarFO(t, fo) {
 
 async function getCruceHU(fo) {
   fo = String(fo);
-  const P = (await leerPickD_()).filter(r => clean(r[19]) === fo && String(r[3]).trim().toUpperCase() !== 'A');
+  const ALL = await leerPickD_(), P = ALL.filter(r => clean(r[19]) === fo && String(r[3]).trim().toUpperCase() !== 'A');
   const pm = {};
   (await leerRegistros_(db, fo)).filter(r => clean(r[1]) === fo).forEach(r => {
     const fa = clean(r[2]), n = Number(r[5]) || 0, p = pm[fa + '|' + n] = pm[fa + '|' + n] || { fase: fa, pal: n, huReg: huN_(r[10]) || 'SN', items: {}, desc: {} };
@@ -707,18 +707,35 @@ async function getCruceHU(fo) {
     if (o) { p.excede = true; return asignar(p, o, p.items); }
     p.sinReal = true;
   });
+  // HU de OTRO viaje: la etiqueta existe en el picking de otra FO, o (paleta sin HU) su contenido coincide con un HU de otra FO
+  const cand_ = paletas.filter(p => p.tipo === 'FANTASMA' || p.sinReal);
+  if (cand_.length) {
+    const OT = {}, pvO = {}, noA = r => String(r[3]).trim().toUpperCase() !== 'A' && clean(r[19]) !== fo;
+    ALL.forEach(r => { if (noA(r)) (pvO[clean(r[0])] = pvO[clean(r[0])] || []).push(Number(r[8]) || 0); });
+    ALL.forEach(r => { const hu = String(r[5]).trim(), st = String(r[3]).trim().toUpperCase(); if (!hu || !noA(r)) return;
+      const fa = clean(r[0]), k = clean(r[19]) + '|' + fa + '|' + huKey_(hu), f = facSap_(pvO[fa]);
+      const o = OT[k] = OT[k] || { fo: clean(r[19]), fase: fa, hu, items: {}, user: '' };
+      const c = clean(r[6]); o.items[c] = (o.items[c] || 0) + Math.round((st === 'C' ? Number(r[10]) || 0 : Number(r[8]) || 0) / f);
+      if (!o.user) o.user = String(r[14]).trim(); });
+    const lst = Object.values(OT);
+    cand_.forEach(p => { let o = null;
+      if (p.tipo === 'FANTASMA') o = lst.find(x => huKey_(x.hu) === huKey_(p.huReg));
+      else { const cs = Object.keys(p.items); o = lst.find(x => Object.keys(x.items).length === cs.length && cs.every(c => x.items[c] === p.items[c])); }
+      if (o) { p.otro = { fo: o.fo, fase: o.fase, hu: o.hu, user: o.user }; p.sinReal = false; } });
+  }
   // resultado por paleta
   const pOut = paletas.map(p => {
     const o = p.hus[0], nPal = o ? o.paletas.length : 0, idx = o ? o.paletas.indexOf(p) + 1 : 0, c = [], ob = [];
     if (p.tipo === 'SN') { c.push('SIN HU'); ob.push('Paleta sin etiqueta' + (o ? '; HU real identificado por contenido' : '')); }
-    if (p.tipo === 'FANTASMA') { c.push('HU FANTASMA'); ob.push('El HU ' + p.huReg + ' no existe en el PICKING de la FO'); }
+    if (p.tipo === 'FANTASMA' && !p.otro) { c.push('HU FANTASMA'); ob.push('El HU ' + p.huReg + ' no existe en el PICKING de la FO'); }
+    if (p.otro) { c.push('HU DE OTRO VIAJE'); ob.push('Pertenece a la FO ' + p.otro.fo + ' · fase ' + p.otro.fase + (p.otro.user ? ' (picó: ' + p.otro.user + ')' : '') + ': es sobrante en este viaje'); }
     if (p.tipo === 'ETIQ_NO_CUADRA') { c.push('HU NO CUADRA'); ob.push('El HU existe pero sus códigos no corresponden a lo registrado'); }
     if (p.tipo === 'OTRA_FASE') { c.push('HU DE OTRA FASE'); ob.push('El HU pertenece a la fase ' + (o ? o.fase : '')); }
     if (p.varios) { c.push('VARIOS HU'); ob.push('La paleta mezcla ' + p.hus.length + ' HU'); }
     if (p.excede) { c.push('CANTIDAD MAYOR AL HU'); ob.push('Se registró más de lo que tiene el HU'); }
     if (p.sinReal) { c.push('SIN HU REAL'); ob.push('No se pudo identificar a qué HU del picking corresponde'); }
     if (nPal > 1) { c.push('NO CORTARON TARIMA'); ob.push('El HU se armó en ' + nPal + ' paletas (esta es la ' + idx + ' de ' + nPal + ')'); }
-    return { pal: p.pal, fase: p.fase, huReg: p.huReg, hus: p.hus.map(x => x.hu), huReal: p.hus.map(x => x.hu).join(' + '), tipo: p.tipo, idx, nPal,
+    return { otro: p.otro || null, pal: p.pal, fase: p.fase, huReg: p.huReg, hus: p.hus.map(x => x.hu), huReal: p.hus.map(x => x.hu).join(' + '), tipo: p.tipo, idx, nPal,
       users: o ? Object.keys(o.users).join(', ') : '', caso: c.join(' / '), obs: ob.join(' · '), sinReal: !!p.sinReal, varios: !!p.varios,
       items: Object.keys(p.items).map(k => ({ codigo: k, desc: p.desc[k], cant: p.items[k] })) };
   });
@@ -961,8 +978,9 @@ async function auditERI_(fo, cr, canal, U, out, avisos) {
       rows.push({ fo, fase: c.h.fase, hu: c.h.hu, codigo: a.codigo, desc: a.desc, status: falta ? 'FALTANTE' : 'SOBRANTE', dif: falta ? -q : q, por: c.d.por, fecha: c.d.fecha, hora: c.d.hora }); });
     if (rest > 0) {
       const h1 = hus.find(h => h.dif.some(d => d.codigo === a.codigo)), fl = d0.lines.find(l => l.codigo === a.codigo);
-      rows.push({ fo, fase: (cand[0] && cand[0].h.fase) || (h1 && h1.fase) || (fl && fl.fase) || fases[0], hu: falta ? '—' : 'NO ENCONTRADO', codigo: a.codigo, desc: a.desc,
-        status: falta ? 'FALTANTE' : 'SOBRANTE', dif: falta ? -rest : rest, por: '', fecha: fecha0, hora: '' });
+      const po = !falta && (cr.paletas || []).find(p => p.otro && p.items.some(i => i.codigo === a.codigo));
+      rows.push({ fo, fase: (cand[0] && cand[0].h.fase) || (h1 && h1.fase) || (fl && fl.fase) || fases[0], hu: po ? po.huReg : (falta ? '—' : 'NO ENCONTRADO'), codigo: a.codigo, desc: a.desc,
+        status: falta ? 'FALTANTE' : 'SOBRANTE', dif: falta ? -rest : rest, por: po ? po.otro.user : '', otro: po ? po.otro : null, fecha: fecha0, hora: '' });
     }
   });
   // CODIGO X OTRO: un código falta y otro sobra con la misma cantidad dentro de la misma fase
@@ -972,8 +990,8 @@ async function auditERI_(fo, cr, canal, U, out, avisos) {
   });
   rows.sort((a, b) => String(a.fase).localeCompare(String(b.fase)) || String(a.hu).localeCompare(String(b.hu)) || String(a.codigo).localeCompare(String(b.codigo))).forEach(r => {
     const R = r.por ? resp_(r.por, r.hora, U) : { nombre: '', grupo: '' }, cn = canal[String(r.fase)] || {};
-    out.push({ k: fo + '|' + r.fase + '|' + r.hu, fecha: r.fecha, fase: r.fase, hu: r.hu, codigo: r.codigo, desc: r.desc, status: r.status, tipo: r.par ? 'CODIGO X OTRO' : 'ERROR DE PICKING',
-      sistema: cn.fis || cn.sis || '', encontrado: '', resp: R.nombre, grupo: R.grupo, accion: '', dif: r.dif, fo, por: r.por || '' });
+    out.push({ k: fo + '|' + r.fase + '|' + r.hu, fecha: r.fecha, fase: r.fase, hu: r.hu, codigo: r.codigo, desc: r.desc, status: r.status, tipo: r.otro ? 'HU DE OTRO VIAJE' : r.par ? 'CODIGO X OTRO' : 'ERROR DE PICKING',
+      sistema: cn.fis || cn.sis || '', encontrado: '', resp: R.nombre, grupo: R.grupo, accion: '', dif: r.dif, fo, por: r.por || '', otro: r.otro || null });
   });
 }
 /** Cruce de una o varias FO para el administrador. Devuelve filas de STATUS HU y STATUS ERI_ERU. */
@@ -1346,6 +1364,7 @@ async function adminFaseDetalle(t, fase) {
 /* Lecturas ligeras para la lista (getFOs): resúmenes calculados en la base, sin traer filas. */
 const regsAgg_ = () => db.q("select fase, count(distinct coalesce(paleta,0))::int pal, coalesce(sum(cantidad),0) bul from registros where coalesce(fase,'')<>'' and coalesce(codigo,'')<>'' group by fase");
 const stFases_ = async () => ({ k: { mat: 0, fo: 1, fase: 2 }, rows: (await db.q("select distinct fo, fase from stock_entregas where coalesce(material,'')<>''")).map(r => ['x', r.fo, r.fase]) });
+const subAgg_ = async () => { const m = {}; (await db.q("select fase, count(*)::int n from incidentes where situacion='ABIERTO' group by fase")).forEach(r => { m[clean(r.fase)] = r.n; }); return m; };
 
 /* ====================== DIFERENCIAS: tipo de error, reportado, acción y reporte ======================
  *  El validador marca el TIPO DE ERROR de cada diferencia al cerrar el viaje. La asistente / administradora completan
@@ -1354,22 +1373,25 @@ const LISTAS_DEF_ = {
   LISTA_TIPO_ERROR: ['Error de Picking', 'Error de Validación', 'Error de Extracción', 'Confusión de canal', 'Confusión de código', 'Paletizado (planta)', 'Error de Modulado', 'Producto dañado', 'Otro'],
   LISTA_AREA: ['Picking', 'Modulado', 'Extracción'],
   LISTA_REPORTADO: ['Analista', 'Asis. Despacho', 'Supervisor'],
-  LISTA_ACCION: ['Se retiró la mercadería', 'Se repuso la mercadería', 'Se movió de canal', 'Se conserva con el validador', 'Otra'],
+  LISTA_ACCION: ['Se retiró la mercadería', 'Se repuso la mercadería', 'Se movió de canal', 'Se conserva con el validador', 'Pertenece a otro viaje (otra fase)', 'Otra'],
+  LISTA_MOTIVOS: ['SOBRANTE|Confusión de canal|Pertenece a otro viaje (otra fase)', 'SOBRANTE|Error de Picking|Se retiró la mercadería', 'SOBRANTE|Error de Picking|Se conserva con el validador', 'SOBRANTE|Paletizado (planta)|Se retiró la mercadería',
+    'FALTANTE|Error de Picking|Se repuso la mercadería', 'FALTANTE|Confusión de canal|Se movió de canal', 'FALTANTE|Error de Extracción|Se repuso la mercadería', 'FALTANTE|Paletizado (planta)|Se repuso la mercadería', 'FALTANTE|Producto dañado|Se repuso la mercadería'],
 };
 async function listasDif_() {
   const o = {}; for (const k of Object.keys(LISTAS_DEF_)) { const v = await cfg_(k); const L = String(v || '').split('\n').map(x => x.trim()).filter(Boolean); o[k] = L.length ? L : LISTAS_DEF_[k]; }
-  return { tipoError: o.LISTA_TIPO_ERROR, area: o.LISTA_AREA, reportado: o.LISTA_REPORTADO, accion: o.LISTA_ACCION };
+  return { tipoError: o.LISTA_TIPO_ERROR, area: o.LISTA_AREA, reportado: o.LISTA_REPORTADO, accion: o.LISTA_ACCION, motivos: o.LISTA_MOTIVOS };
 }
 const getListasDif = () => listasDif_();
-async function difListasGet(t) { await soloAdmin_(t); const L = await listasDif_(); return { LISTA_TIPO_ERROR: L.tipoError.join('\n'), LISTA_AREA: L.area.join('\n'), LISTA_REPORTADO: L.reportado.join('\n'), LISTA_ACCION: L.accion.join('\n') }; }
+async function difListasGet(t) { await soloAdmin_(t); const L = await listasDif_(); return { LISTA_TIPO_ERROR: L.tipoError.join('\n'), LISTA_AREA: L.area.join('\n'), LISTA_REPORTADO: L.reportado.join('\n'), LISTA_ACCION: L.accion.join('\n'), LISTA_MOTIVOS: L.motivos.join('\n'), PESOS: await pesos_() }; }
 async function difListasSet(t, o) {
   await soloAdmin_(t);
   for (const k of Object.keys(LISTAS_DEF_)) if (o && k in o) await db.q('insert into config(clave,valor) values($1,$2) on conflict (clave) do update set valor=excluded.valor', [k, String(o[k] || '').trim()]);
+  if (o && o.PESOS) for (const k of Object.keys(PESOS_DEF_)) if (k in o.PESOS) { const n = Number(String(o.PESOS[k]).replace(',', '.')); if (!isFinite(n) || n < 0) throw new Error('El peso ' + k + ' debe ser un número mayor o igual a 0.'); await db.q('insert into config(clave,valor) values($1,$2) on conflict (clave) do update set valor=excluded.valor', [k, String(n)]); }
   return { ok: true };
 }
 const INFO_COLS_ = ['area', 'tipo_error', 'detalle', 'reportado', 'accion'];
 async function difGuardar_(fase, fo, codigo, c, quien, esAdm) {
-  const cols = INFO_COLS_.filter(k => c && k in c && (esAdm || k === 'tipo_error' || k === 'detalle')), who = esAdm ? 'adm' : 'val';
+  const cols = INFO_COLS_.filter(k => c && k in c && (esAdm || k === 'tipo_error' || k === 'detalle' || k === 'accion')), who = esAdm ? 'adm' : 'val';
   const vals = cols.map(k => String(c[k] == null ? '' : c[k]).trim().slice(0, 300));
   const all = ['fase', 'codigo', 'fo'].concat(cols, [who + '_usuario', who + '_fecha']), par = [String(fase), String(codigo), String(fo || '')].concat(vals, [String(quien || ''), now()]);
   await db.q('insert into diferencias_info (' + all.join(',') + ') values (' + all.map((_, i) => '$' + (i + 1)).join(',') + ') on conflict (fase,codigo) do update set ' + all.slice(2).map(k => k + '=excluded.' + k).join(','), par);
@@ -1377,17 +1399,17 @@ async function difGuardar_(fase, fo, codigo, c, quien, esAdm) {
 const ST_INC_ = x => (x === 'SOBRANTE' || x === 'NO PERTENECE') ? 'SOBRANTE' : 'FALTANTE';
 /** Registra / actualiza los incidentes de una fase al cerrarla (lo que vf muestra como error real). Un incidente subsanado NO desaparece. */
 async function incidentes_(fase, fo, val, vf) {
-  fase = String(fase); const ex = {}; (await db.q('select codigo, situacion from incidentes where fase=$1', [fase])).forEach(r => { ex[clean(r.codigo)] = r.situacion; });
+  fase = String(fase); const ex = {}; (await db.q('select codigo, situacion, dif_actual from incidentes where fase=$1', [fase])).forEach(r => { ex[clean(r.codigo)] = { s: r.situacion, d: Number(r.dif_actual) }; });
   const real = {}; vf.forEach(a => { if (['FALTANTE', 'PENDIENTE', 'SOBRANTE', 'NO PERTENECE'].indexOf(a.status) >= 0 && a.reg - a.esp !== 0) real[clean(a.codigo)] = a; });
   const ahora = now();
   for (const k of Object.keys(real)) {
     const a = real[k], dif = a.reg - a.esp;
     if (!(k in ex)) await db.q('insert into incidentes (fase,codigo,fo,descripcion,status_ini,dif_ini,esperado,registrado_ini,detectado,detectado_por,situacion,dif_actual) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$6)',
       [fase, k, String(fo), a.desc || '', a.status, dif, a.esp, a.reg, ahora, String(val || ''), 'ABIERTO']);
-    else if (ex[k] !== 'DESCARTADO') await db.q("update incidentes set situacion='ABIERTO', dif_actual=$3, resuelto=null, resuelto_por=null where fase=$1 and codigo=$2", [fase, k, dif]);
+    else if (ex[k].s !== 'DESCARTADO' && !(ex[k].s === 'SUBSANADO' && ex[k].d === dif)) await db.q("update incidentes set situacion='ABIERTO', dif_actual=$3, resuelto=null, resuelto_por=null where fase=$1 and codigo=$2", [fase, k, dif]);
   }
   const mot = {}; (await db.q("select codigo, motivo_reapertura m from incidentes where fase=$1 and situacion='ABIERTO'", [fase])).forEach(r => { mot[clean(r.codigo)] = r.m; });
-  for (const k of Object.keys(ex)) if (ex[k] === 'ABIERTO' && !real[k])     // ya no hay diferencia: si se reabrió por error de conteo NO era diferencia real
+  for (const k of Object.keys(ex)) if (ex[k].s === 'ABIERTO' && !real[k])     // ya no hay diferencia: si se reabrió por error de conteo NO era diferencia real
     await db.q('update incidentes set situacion=$5, dif_actual=0, resuelto=$3, resuelto_por=$4 where fase=$1 and codigo=$2', [fase, k, ahora, String(val || ''), mot[k] === 'CONTEO' ? 'DESCARTADO' : 'SUBSANADO']);
   await db.q("update incidentes set motivo_reapertura=null where fase=$1", [fase]);
 }
@@ -1399,6 +1421,34 @@ async function getDifViaje(fase, fo) {
     .map(r => ({ codigo: clean(r.codigo), desc: r.descripcion, status: ST_INC_(r.status_ini), dif: Number(r.dif_ini) || 0, situacion: r.situacion === 'SUBSANADO' ? 'SUBSANADO' : 'PENDIENTE',
       tipo: (inf[clean(r.codigo)] || {}).tipo_error || '', detalle: (inf[clean(r.codigo)] || {}).detalle || '' }));
   return { items, listas: await listasDif_() };
+}
+/* ---------- SUBSANAR DIFERENCIAS (después de cerrar; la validación NO se reabre) ---------- */
+async function motivos_() {
+  return (await listasDif_()).motivos.map(l => { const p = l.split('|').map(x => x.trim()); return p.length >= 3 ? { st: p[0].toUpperCase(), tipo: p[1], accion: p[2], label: p[1] + ' · ' + p[2] } : null; }).filter(Boolean);
+}
+const lima_ = s => { const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/); return m ? Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0)) + 5 * 3600000 : 0; };
+const minDesde_ = s => { const t = lima_(s); return t ? Math.max(0, Math.round((Date.now() - t) / 60000)) : 0; };
+async function getSubsanar(fase, fo) {
+  const M = await motivos_(), rows = await db.q("select codigo, descripcion, status_ini, dif_ini, detectado from incidentes where fase=$1 and situacion='ABIERTO' order by codigo", [String(fase)]);
+  let cr = null; try { if (rows.some(r => ST_INC_(r.status_ini) === 'SOBRANTE')) cr = await getCruceHU(fo); } catch (e) { cr = null; }
+  const items = rows.map(r => { const st = ST_INC_(r.status_ini), cod = clean(r.codigo), lst = M.filter(m => m.st === st || m.st === '*');
+    const po = st === 'SOBRANTE' && cr && !cr.sinPicking ? (cr.paletas || []).find(p => p.otro && p.items.some(i => i.codigo === cod)) : null;
+    const sug = po ? (lst.find(m => m.tipo === 'Confusión de canal') || {}).label || '' : '';
+    return { codigo: cod, desc: r.descripcion, status: st, dif: Number(r.dif_ini) || 0, motivos: lst.map(m => m.label), pista: po ? 'El HU ' + po.huReg + ' pertenece a la FO ' + po.otro.fo + ' · fase ' + po.otro.fase + ' (picó: ' + (po.otro.user || '—') + ')' : '', sugerido: sug }; });
+  return { items, min: rows.length ? minDesde_(rows[0].detectado) : 0 };
+}
+async function guardarSubsanar(fase, fo, filas, usuario) {
+  fase = String(fase); const M = await motivos_(), abiertas = await db.q("select codigo, status_ini, detectado from incidentes where fase=$1 and situacion='ABIERTO'", [fase]), sel = {};
+  (Array.isArray(filas) ? filas : []).forEach(f => { if (f && f.codigo) sel[clean(f.codigo)] = String(f.motivo || ''); });
+  const falta = abiertas.filter(r => !sel[clean(r.codigo)]).map(r => clean(r.codigo));
+  if (falta.length) throw new Error('Falta indicar el motivo de: ' + falta.join(', ') + '.');
+  for (const r of abiertas) {
+    const k = clean(r.codigo), st = ST_INC_(r.status_ini), m = M.find(x => x.label === sel[k] && (x.st === st || x.st === '*'));
+    if (!m) throw new Error('Motivo no válido para el código ' + k + '.');
+    await difGuardar_(fase, fo, k, { tipo_error: m.tipo, accion: m.accion }, usuario, false);
+    await db.q("update incidentes set situacion='SUBSANADO', motivo=$3, resuelto=$4, resuelto_por=$5, t_sub_min=$6 where fase=$1 and codigo=$2", [fase, k, m.label, now(), String(usuario || ''), minDesde_(r.detectado)]);
+  }
+  return true;
 }
 async function adminIncidenteDescartar(t, fase, codigo) { await adm_(t); await db.q("update incidentes set situacion='DESCARTADO' where fase=$1 and codigo=$2", [String(fase), String(codigo)]); return true; }
 async function guardarDifViaje(fase, fo, filas, usuario) {
@@ -1435,15 +1485,46 @@ async function adminReporteDif(t, desde, hasta, conDescartados) {
       supervisor: (L[0] && L[0].sup) || '', auditor: r.detectado_por || est[fase] || '', area: i.area || 'Picking', usuario: por, colaborador: R.nombre || '',
       cant: Math.abs(dif), uma: String(m.uma || '').trim(), status, precio, valor: val, abs: Math.abs(val),
       tipo: i.tipo_error || auto, tipoAuto: !i.tipo_error, detalle: i.detalle || '', reportado: i.reportado || '', accion: i.accion || accAuto, accionAuto: !i.accion && !!accAuto,
-      situacion: r.situacion === 'SUBSANADO' ? 'SUBSANADO' : r.situacion === 'DESCARTADO' ? 'DESCARTADO' : 'PENDIENTE', resuelto: String(r.resuelto || '').slice(0, 16), resueltoPor: r.resuelto_por || '' };
+      situacion: r.situacion === 'SUBSANADO' ? 'SUBSANADO' : r.situacion === 'DESCARTADO' ? 'DESCARTADO' : 'PENDIENTE', resuelto: String(r.resuelto || '').slice(0, 16), resueltoPor: r.resuelto_por || '', tsub: r.t_sub_min == null ? '' : Number(r.t_sub_min), motivo: r.motivo || '' };
   }).sort((a, b) => a.fecha.split('/').reverse().join('').localeCompare(b.fecha.split('/').reverse().join('')) || a.fo.localeCompare(b.fo) || a.fase.localeCompare(b.fase));
   const sinPrecio = [...new Set(filas.filter(f => !f.precio).map(f => f.codigo))];
   if (sinPrecio.length) avisos.push(sinPrecio.length + ' códigos sin precio en MARA (columna PRECIO/VALOR): valor 0.');
   return { filas, fos: fos.length, avisos, listas: await listasDif_() };
 }
 
+/* ====================== TRAZABILIDAD DE PICKING (administradora y asistente) ======================
+ *  Quién deja paletas sin HU, quién no corta tarea (1 HU en varias paletas) y quién deja paletas en un viaje que no es el suyo.
+ *  Todo sale del cruce por HU y por contenido contra el picking de SAP; cada evento suma puntos (castigo) según pesos editables. */
+const PESOS_DEF_ = { PESO_SIN_HU: 3, PESO_NO_CORTO: 2, PESO_OTRO_VIAJE: 2 };
+async function pesos_() { const o = {}; for (const k of Object.keys(PESOS_DEF_)) { const raw = String(await cfg_(k) || '').trim().replace(',', '.'); o[k] = raw !== '' && isFinite(Number(raw)) ? Number(raw) : PESOS_DEF_[k]; } return o; }
+async function adminTrazabilidad(t, desde, hasta) {
+  await adm_(t); desde = String(desde || ''); hasta = String(hasta || desde);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta)) throw new Error('Indique las fechas (desde / hasta).');
+  const est = (await db.q("select fase, fo, f_y_h_fin from estados where estado='CERRADO' and coalesce(fo,'')<>''")).filter(e => { const d = dia_(e.f_y_h_fin); return d && d >= desde && d <= hasta; });
+  const finDe = {}; est.forEach(e => { finDe[clean(e.fo)] = finDe[clean(e.fo)] || dia_(e.f_y_h_fin); });
+  let fos = Object.keys(finDe); const avisos = [], W = await pesos_(), U = await usuMap_(), ev = [];
+  if (fos.length > 60) { avisos.push('Hay ' + fos.length + ' FO en el rango: se analizaron las primeras 60. Acorte las fechas.'); fos = fos.slice(0, 60); }
+  for (const fo of fos) {
+    let cr; try { cr = await getCruceHU(fo); } catch (e) { avisos.push('FO ' + fo + ': ' + e.message); continue; }
+    if (cr.sinPicking) { avisos.push('FO ' + fo + ': no tiene picking cargado, no se puede cruzar por HU.'); continue; }
+    const [y, m, d] = finDe[fo].split('-'), fecha = d + '/' + m + '/' + y;
+    const mk = (evento, fase, hu, users, pal, bultos, obs, pts) => { const us = String(users || '').split(',')[0].trim().toUpperCase(), L = U[us] || [], R = users ? resp_(users, '', U) : { nombre: '' };
+      ev.push({ fecha, fo, fase, hu, pal, evento, picador: R.nombre || '(sin identificar)', usuario: String(users || ''), supervisor: (L[0] && L[0].sup) || '', bultos, puntos: pts, obs }); };
+    const tot = p => p.items.reduce((s, i) => s + (Number(i.cant) || 0), 0);
+    cr.paletas.forEach(p => {
+      if (p.tipo === 'SN') mk('PALETA SIN HU', p.fase, p.huReal || (p.otro ? p.otro.hu : '(no identificado)'), p.users || (p.otro ? p.otro.user : ''), p.pal, tot(p), 'Paleta sin etiqueta' + (p.huReal ? ': HU identificado por contenido' : ': no se pudo identificar el HU'), W.PESO_SIN_HU);
+      if (p.otro) mk('HU DE OTRO VIAJE', p.fase, p.otro.hu, p.otro.user, p.pal, tot(p), 'Pertenece a la FO ' + p.otro.fo + ' · fase ' + p.otro.fase, W.PESO_OTRO_VIAJE);
+    });
+    cr.hus.forEach(h => { if (h.n > 1) mk('NO CORTÓ TAREA', h.fase, h.hu, h.users, h.paletas.join(' + '), cr.paletas.filter(p => h.paletas.indexOf(p.pal) >= 0 && p.fase === h.fase).reduce((s, p) => s + tot(p), 0), '1 HU armado en ' + h.n + ' paletas', W.PESO_NO_CORTO * (h.n - 1)); });
+  }
+  const R = {}; ev.forEach(e => { const o = R[e.picador] = R[e.picador] || { picador: e.picador, supervisor: e.supervisor, sinHu: 0, noCorto: 0, otroViaje: 0, puntos: 0 };
+    if (!o.supervisor) o.supervisor = e.supervisor; if (e.evento === 'PALETA SIN HU') o.sinHu++; else if (e.evento === 'NO CORTÓ TAREA') o.noCorto++; else o.otroViaje++; o.puntos += e.puntos; });
+  ev.sort((a, b) => b.puntos - a.puntos || a.picador.localeCompare(b.picador) || a.fo.localeCompare(b.fo));
+  return { eventos: ev, resumen: Object.values(R).sort((a, b) => b.puntos - a.puntos), avisos, pesos: W, fos: fos.length };
+}
+
 /* ====================== API (lo que antes se llamaba con google.script.run) ====================== */
 export const API = { getValidadores, getMara, buscarCodigo, getFOs, iniciar, guardarPaleta, getAcumulado, finalizar, reabrirFase, guardarComentario, guardarComCod, finModulado, getCruceHU,
   adminLogin, adminFases, adminSugerirFO, adminAsignarFO, adminCerrar, adminReabrir, adminRegistros, adminGuardarPaleta, adminCargar, adminBorrarFO, adminAjustes, adminFinModulado,
-  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas, adminCargasFase, adminFaseDetalle, getListasDif, difListasGet, difListasSet, getDifViaje, guardarDifViaje, adminDifGuardar, adminReporteDif, adminIncidenteDescartar,
+  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas, adminCargasFase, adminFaseDetalle, getListasDif, difListasGet, difListasSet, getDifViaje, guardarDifViaje, adminDifGuardar, adminReporteDif, adminIncidenteDescartar, getSubsanar, guardarSubsanar, adminTrazabilidad,
   authEstado, authCrearPrimera, authLogin, authYo, cuentasListar, cuentasGuardar, cuentasLote, cuentasEliminar, platConfigGet, platConfigSet };
