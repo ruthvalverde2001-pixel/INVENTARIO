@@ -33,7 +33,7 @@ const p4 = cr.paletas.find(p => p.pal === 4);
 assert.ok(p4.otro && p4.otro.fo === '1000170002' && /OTRO VIAJE/.test(p4.caso)); assert.ok(!/FANTASMA/.test(p4.caso)); assert.equal(p4.otro.user, 'E_MLOPEZ'); ok('el HU que no es de la FO pero sí de otra FO se reconoce como HU DE OTRO VIAJE');
 await A.finalizar(0, '5001');
 const sb = await A.getSubsanar('5001', '1000170001'), s3 = sb.items.find(i => i.codigo === '100003');
-assert.ok(s3 && /pertenece a la FO 1000170002/.test(s3.pista)); assert.equal(s3.sugerido, 'Confusión de canal · Pertenece a otro viaje (otra fase)'); ok('subsanar sugiere "Confusión de canal · otro viaje" con la pista del HU');
+assert.ok(s3 && /pertenece a la FO 1000170002/.test(s3.pista)); assert.deepEqual([s3.sug.tipo, s3.sug.accion], ['Confusión de canal', 'Se movió de canal']); ok('subsanar sugiere "Confusión de canal · Se movió de canal" con la pista del HU');
 const hoy = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
 const R = await A.adminTrazabilidad(t, hoy, hoy);
 const juan = R.resumen.find(r => r.picador === 'JUAN PEREZ'), maria = R.resumen.find(r => r.picador === 'MARIA LOPEZ');

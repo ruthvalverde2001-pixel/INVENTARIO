@@ -66,3 +66,9 @@ Menú **Trazabilidad de picking** (administradora y asistente): elige un rango d
 En «Subsanar diferencias» cada código muestra si **ahora** cuadra y tiene el botón «Corregir paletas de este código»: abre solo las paletas de ese código, editables aunque la fase esté cerrada (la validación no se reabre), y el botón «Volver a subsanar» regresa a elegir los motivos. Al terminar, la constancia queda cuadrada pero la diferencia detectada se sigue reportando. La migración `20260107` agrega columnas de `incidentes` que podían faltar.
 
 Al corregir paletas dentro de «Subsanar» no se pide un segundo motivo: el único motivo que queda en el Reporte de diferencias es el que se elige en «Subsanar» (una vez por diferencia). Poner cantidad **0** quita el código de la paleta (y la paleta se elimina si queda vacía), útil para sobrantes que son de otra FO. Cualquier acción que demore muestra una pantalla azul translúcida con «Procesando…».
+
+El Reporte de diferencias trae la columna **Qué se hizo al subsanar** (qué paletas se corrigieron, p. ej. «Paleta 1: 5 → 0 (quitado)») y un botón **🔄 Actualizar** (también en Cargas por fase y Trazabilidad).
+
+## Subsanar: datos del reporte al corregir la paleta
+
+Al subsanar, en la pantalla donde se edita la paleta del código aparece la ficha **Datos para el reporte**: Área (se sugiere por la cola del HU: cola que empieza con PICK = Picking, otra = Extracción), Tipo de error (Código x otro (Planta), Paletizado (planta), Etiqueta errada (planta), Error de Picking, Error de Extracción, Confusión de canal), Reportado a (Supervisor, Analista, Asistente de despacho, Monitor) y Acción (Se repuso / Se retiró la mercadería, Se movió de canal). Se guarda con la paleta; sin esos datos no se puede terminar la subsanación. Al terminar se vuelve al menú «¿Qué desea hacer?», que tiene **👁 Ver lo subsanado**. Las listas se editan en Ajustes («Restablecer lo recomendado» las devuelve a estas).
