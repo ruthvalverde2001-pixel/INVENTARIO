@@ -262,6 +262,26 @@
       '<label class="etq">Puntos de castigo en la Trazabilidad de picking (los HU sin etiqueta pesan más porque cuesta más identificarlos)</label><div class="barra">' +
         [['PESO_SIN_HU', 'Paleta sin HU'], ['PESO_NO_CORTO', 'No cortó tarea (por paleta extra)'], ['PESO_OTRO_VIAJE', 'HU de otro viaje']].map(x => '<div><label class="etq">' + x[1] + '</label><input class="campo" type="number" min="0" step="0.5" id="ps-' + x[0] + '" value="' + E((LD.PESOS || {})[x[0]]) + '" style="width:110px"></div>').join('') + '</div>' +
       '<div class="barra"><button class="btn" id="ls-guardar">Guardar listas</button><button class="btn gris" id="ls-reset">Restablecer lo recomendado</button></div><div class="res" id="ls-res"></div></div>';
+    {   // ---- espacio, limpieza y respaldo ----
+      const bx = document.createElement('div'); bx.className = 'tarjeta'; bx.id = 'al-box'; c.appendChild(bx);
+      const pintarAl = async () => {
+        let A; try { A = await api('adminAlmacenamiento', T()); } catch (e) { bx.innerHTML = '<div class="res bad" style="display:block">' + E(e.message) + '</div>'; return; }
+        const col = A.pct >= 85 ? '#c00' : A.pct >= 70 ? '#d98200' : '#0a7a3b', P = A.pendiente;
+        bx.innerHTML = '<h3 style="margin:0 0 6px">💾 Espacio y respaldo</h3>' +
+          '<div style="font-size:15px">Base de datos: <b>' + A.mb + ' MB</b> de ' + A.limiteMB + ' MB <b style="color:' + col + '">(' + A.pct + '%)</b></div>' +
+          '<div style="background:#e6ebf5;border-radius:8px;height:12px;margin:6px 0 10px;overflow:hidden"><div style="height:12px;width:' + Math.min(100, A.pct) + '%;background:' + col + '"></div></div>' +
+          (A.pct >= 70 ? '<div class="res bad" style="display:block;margin-bottom:8px">⚠ Te estás acercando al límite del plan. Pasa a un plan con más espacio o baja los días de retención.</div>' : '') +
+          '<table class="tabla"><tr><th>Tabla</th><th>Tamaño</th><th>Filas aprox.</th></tr>' + A.tablas.map(t => '<tr><td>' + E(t.tabla) + '</td><td>' + t.mb + ' MB</td><td>' + t.filas + '</td></tr>').join('') + '</table>' +
+          '<div class="barra" style="margin-top:10px">' + [['RETENCION_SAP_DIAS', 'Guardar picking y entregas de SAP (días)'], ['RETENCION_REG_DIAS', 'Guardar registros de validación (días)'], ['DB_LIMITE_MB', 'Espacio de tu plan (MB)']].map(x => '<div><label class="etq">' + x[1] + '</label><input class="campo" type="number" min="1" id="al-' + x[0] + '" value="' + A.cfg[x[0]] + '" style="width:130px"></div>').join('') + '</div>' +
+          '<div class="etq" style="text-transform:none;margin:4px 0">La limpieza corre sola una vez al día y solo borra fases <b>cerradas</b>. Se conservan siempre: incidentes, reporte de diferencias, estados y la trazabilidad ya calculada.</div>' +
+          '<div class="etq" style="text-transform:none;margin:4px 0">Ahora se limpiaría: <b>' + P.picking + '</b> filas de picking y <b>' + P.entregas + '</b> de entregas (' + P.fasesSap + ' fases), y <b>' + P.registros + '</b> registros (' + P.fasesReg + ' fases).</div>' +
+          '<div class="barra"><button class="btn" id="al-g">Guardar</button><button class="btn gris" id="al-l">🧹 Limpiar ahora</button></div><div class="res" id="al-r"></div>' +
+          '<div class="etq" style="text-transform:none;margin-top:10px"><b>Respaldo:</b> GitHub → Actions → «Respaldo diario de la base de datos» se ejecuta cada día (3 a.m. Lima) y guarda una copia por 30 días; también puedes ejecutarla a mano con «Run workflow».</div>';
+        q('#al-g').onclick = async () => { const r = q('#al-r'), o = {}; ['RETENCION_SAP_DIAS', 'RETENCION_REG_DIAS', 'DB_LIMITE_MB'].forEach(k => o[k] = q('#al-' + k).value); try { await api('almacenamientoSet', T(), o); await pintarAl(); const r2 = q('#al-r'); r2.className = 'res ok'; r2.textContent = 'Guardado ✔'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
+        q('#al-l').onclick = async () => { if (!confirm('Se borrarán las filas antiguas de fases CERRADAS indicadas arriba. ¿Continuar?')) return; const r = q('#al-r'); r.className = 'res'; r.textContent = 'Limpiando…'; try { const x = await api('adminLimpiar', T()); await pintarAl(); const r2 = q('#al-r'); r2.className = 'res ok'; r2.textContent = 'Listo ✔' + (x.restantes ? ' · quedan ' + x.restantes + ' fases (se limpian en la siguiente pasada)' : ''); } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
+      };
+      pintarAl();
+    }
     const datos = () => ({ DRIVE_CSV_L400: q('#aj-l400').value, DRIVE_CSV_DINAMICA: q('#aj-din').value, DRIVE_CSV_MARA: q('#aj-mara').value });
     q('#aj-guardar').onclick = async () => { const r = q('#aj-res2'); try { await api('platConfigSet', T(), datos()); r.className = 'res ok'; r.textContent = 'Enlaces guardados ✔ (pulsa «Sincronizar ahora» para traer los datos)'; } catch (e) { r.className = 'res bad'; r.textContent = e.message; } };
     q('#ls-guardar').onclick = async () => { const r = q('#ls-res'), o = { PESOS: {} }; ['LISTA_TIPO_ERROR', 'LISTA_AREA', 'LISTA_REPORTADO', 'LISTA_ACCION'].forEach(k => o[k] = q('#ls-' + k).value); ['PESO_SIN_HU', 'PESO_NO_CORTO', 'PESO_OTRO_VIAJE'].forEach(k => o.PESOS[k] = q('#ps-' + k).value);

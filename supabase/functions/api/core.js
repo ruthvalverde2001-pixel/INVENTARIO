@@ -97,7 +97,7 @@ async function leerDin_() {
 }
 
 async function getFOs() {
-  await driveAuto_();
+  await driveAuto_(); await mantenimientoDiario_();
   const [din, pk, cn, LIM, REGS, st, fp, SUB] = await Promise.all([leerDin_(), pickStats_(), canal_(), limMap_(), regsAgg_(), stFases_(), foPorFase_(), subAgg_()]);
   await syncEstados_(din);
   const PAL = {}, BUL = {};                              // paletas reales (distintas) y bultos por fase, desde REGISTROS
@@ -261,7 +261,7 @@ async function iniciar(row, fase, user, fo, sis, fis, cono) {
 }
 /** Si se corrige una paleta que ya existía, deja constancia de cada código cuya cantidad cambió */
 async function logAjustes_(f, pal, prev, items, hu, d) {
-  if (!prev.length) return;
+  if (!prev.length && !/^Subsanación/.test(String(f.motivo || ''))) return;      // paleta nueva: solo se registra si se agrega al subsanar
   const A = {}, B = {}, D = {};
   prev.forEach(r => { const c = clean(r[6]); A[c] = (A[c] || 0) + (Number(r[8]) || 0); D[c] = String(r[7]); });
   items.forEach(i => { const c = clean(i.codigo); B[c] = (B[c] || 0) + Math.round(Number(i.cant) || 0); D[c] = D[c] || String(i.desc || ''); });
@@ -497,6 +497,10 @@ async function canal_() {
     const fa = clean(r[0]); if (!fa) return; const o = m[fa] = m[fa] || { sis: '', fis: '', cono: '' };
     o.sis = o.sis || txt_(r[7]); o.fis = o.fis || txt_(r[8]); o.cono = o.cono || txt_(r[9]);
   });
+  try {                                   // y L400 (de donde nace DINAMICA) completa lo que falte: ahí siempre está la fase
+    (await db.q('select fase, canal_sistema, canal_fisico, cono from drive_fases')).forEach(r => { const fa = clean(r.fase); if (!fa) return; const o = m[fa] = m[fa] || { sis: '', fis: '', cono: '' };
+      o.sis = o.sis || txt_(r.canal_sistema); o.fis = o.fis || txt_(r.canal_fisico); o.cono = o.cono || txt_(r.cono); });
+  } catch (e) { /* tabla aún no creada */ }
   return m;
 }
 async function fasesDeFO_(fo) {
@@ -603,6 +607,7 @@ async function cargarHojaApoyo_(nombre, filas) {
 }
 /** Carga PICKING o STOCK ENTREGAS desde un archivo/pegado (fila 1 = encabezados) */
 async function adminCargar(t, tipo, filas, sobre) {
+  await db.q("insert into config(clave,valor) values('cache_ver',$1) on conflict (clave) do update set valor=excluded.valor", [String(Date.now())]);
   await adm_(t); const opt = { reemplazarConfirmadas: !!sobre };
   if (!filas || filas.length < 2) throw new Error('El archivo no trae filas.');
   if (HOJAS_REEMPLAZO[tipo]) { const r = await cargarHojaApoyo_(HOJAS_REEMPLAZO[tipo], filas); return { msg: HOJAS_REEMPLAZO[tipo] + ': ' + r + ' filas cargadas (se reemplazó el contenido anterior).' }; }
@@ -660,7 +665,7 @@ async function adminBorrarFO(t, fo) {
   return { filas };
 }
 
-async function getCruceHU(fo) {
+async function calcCruceHU_(fo) {
   fo = String(fo);
   const ALL = await leerPickD_(), P = ALL.filter(r => clean(r[19]) === fo && String(r[3]).trim().toUpperCase() !== 'A');
   const pm = {};
@@ -1232,6 +1237,10 @@ async function sincronizarDrive_() {
       and not exists (select 1 from stock_entregas s where s.fase=e.fase) and not exists (select 1 from dinamica_drive x where x.fase=e.fase)`);
     await d.q("insert into config(clave,valor) values('drive_sync',$1) on conflict (clave) do update set valor=excluded.valor", [String(Date.now())]);
   });
+  if (U1) try {      // L400 es la base de la que nace DINAMICA: guardamos canal sistema / físico / cono de TODAS sus fases para cuando una fase ya no esté en DINAMICA
+    const lf = Object.keys(foDeFase).map(fa => [fa, foDeFase[fa].fo, foDeFase[fa].sis, foDeFase[fa].fis, foDeFase[fa].cono]).filter(x => x[2] || x[3] || x[4]);
+    await db.tx(async d => { await d.q('delete from drive_fases'); if (lf.length) await ins(d, 'drive_fases', ['fase', 'fo_real', 'canal_sistema', 'canal_fisico', 'cono'], lf); });
+  } catch (e) { /* si la migración 20260108 aún no se desplegó, se ignora */ }
   return { fases: din.length, viajes: viajes.length };
 }
 /** MARA (maestro de códigos) desde su pestaña publicada. Reemplaza el catálogo solo si la hoja trae CÓDIGO y DESCRIPCIÓN. */
@@ -1453,12 +1462,29 @@ async function areaSug_(fase, codigo, extraHus, extraFases) {
   if (porCod.length) return porCod.some(r => areaDeCola_(r.cola) === 'Picking') ? 'Picking' : 'Extracción';
   return 'Picking';
 }
+/** Paletas que faltan en este viaje y que OTRO validador ya registró en su viaje (se reconocen por HU y por contenido): el cruce de HU de la otra FO las marca «de otro viaje» = esta FO. Solo paletas, no bultos sueltos. */
+async function hallados_(fo, fase, codigo) {
+  try {
+    const fs = (await db.q('select distinct fase from registros where codigo=$1 and fase<>$2', [String(codigo), String(fase)])).map(r => clean(r.fase));
+    if (!fs.length) return [];
+    const E = await db.q('select fase, fo, validador from estados where fase = any($1::text[])', [fs]), canal = await canal_(), out = [], vistos = {};
+    for (const e of E) {
+      const foX = clean(e.fo); if (!foX || foX === clean(fo) || vistos[foX]) continue; vistos[foX] = 1; if (Object.keys(vistos).length > 8) break;
+      let cr; try { cr = await getCruceHU(foX); } catch (x) { continue; }
+      if (!cr || cr.sinPicking) continue;
+      (cr.paletas || []).forEach(p => { if (p.otro && clean(p.otro.fo) === clean(fo)) { const it = p.items.find(x => x.codigo === clean(codigo)); if (!it) return;
+        const ce = canal[p.fase] || {}, val = (E.find(z => clean(z.fase) === clean(p.fase)) || {}).validador || '';
+        out.push({ fo: foX, fase: p.fase, pal: p.pal, huReg: p.huReg, hu: p.otro.hu, cant: it.cant, canal: ce.fis || ce.sis || '', validador: val, completa: p.items.length === 1 }); } });
+    }
+    return out;
+  } catch (e) { return []; }
+}
 const FICHA_OK_ = r => !!(r && r.area && r.tipo_error && r.reportado && r.accion);
 async function getSubsanar(fase, fo) {
   fase = String(fase); const rows = await db.q("select codigo, descripcion, status_ini, dif_ini, detectado from incidentes where fase=$1 and situacion='ABIERTO' order by codigo", [fase]), L = await listasDif_();
   let AC = null; try { AC = await getAcumulado(fase, fo); } catch (e) { AC = null; }
   let cr = null; try { if (rows.some(r => ST_INC_(r.status_ini) === 'SOBRANTE')) cr = await getCruceHU(fo); } catch (e) { cr = null; }
-  const INF = {}; (await db.q('select codigo, area, tipo_error, reportado, accion from diferencias_info where fase=$1', [fase])).forEach(r => { INF[clean(r.codigo)] = r; });
+  const INF = {}; (await db.q('select codigo, area, tipo_error, reportado, accion, detalle from diferencias_info where fase=$1', [fase])).forEach(r => { INF[clean(r.codigo)] = r; });
   const items = [];
   for (const r of rows) {
     const st = ST_INC_(r.status_ini), cod = clean(r.codigo), i = INF[cod] || {};
@@ -1468,9 +1494,11 @@ async function getSubsanar(fase, fo) {
     const a = AC && AC.vf.find(x => clean(x.codigo) === cod);
     items.push({ codigo: cod, desc: r.descripcion, status: st, dif: Number(r.dif_ini) || 0, ahora: a ? a.reg - a.esp : (AC ? 0 : null),
       pista: po ? 'El HU ' + po.huReg + ' pertenece a la FO ' + po.otro.fo + ' · fase ' + po.otro.fase + ' (picó: ' + (po.otro.user || '—') + ')' : '',
-      listo: FICHA_OK_(i), ficha: { area: i.area || '', tipo: i.tipo_error || '', reportado: i.reportado || '', accion: i.accion || '' }, sug });
+      listo: FICHA_OK_(i), ficha: { area: i.area || '', tipo: i.tipo_error || '', reportado: i.reportado || '', accion: i.accion || '', donde: i.detalle || '' }, sug,
+      hallados: st === 'FALTANTE' ? await hallados_(fo, fase, cod) : [] });
   }
-  return { items, listas: { area: L.area, tipo: L.tipoError, reportado: L.reportado, accion: L.accion }, min: rows.length ? minDesde_(rows[0].detectado) : 0 };
+  const canales = (await db.q("select distinct canal_fisico c from (select canal_fisico from drive_fases union select canal_fisico from dinamica_drive) x where coalesce(canal_fisico,'')<>'' order by 1 limit 300").catch(() => [])).map(r => r.c);
+  return { items, canales, listas: { area: L.area, tipo: L.tipoError, reportado: L.reportado, accion: L.accion }, min: rows.length ? minDesde_(rows[0].detectado) : 0 };
 }
 /** Datos del reporte de UN código (se llenan al corregir la paleta): área, tipo de error, a quién se reportó y acción. */
 async function guardarFichaSub(fase, fo, codigo, f, usuario) {
@@ -1480,9 +1508,9 @@ async function guardarFichaSub(fase, fo, codigo, f, usuario) {
   if (!ok(f.reportado, L.reportado)) throw new Error('Elija a quién se reportó.'); if (!ok(f.accion, L.accion)) throw new Error('Elija la acción.');
   const ab = await db.q("select 1 from incidentes where fase=$1 and codigo=$2 and situacion='ABIERTO'", [String(fase), clean(codigo)]);
   if (!ab.length) throw new Error('Ese código no tiene una diferencia por subsanar.');
-  await db.q(`insert into diferencias_info (fase,codigo,fo,area,tipo_error,reportado,accion,val_usuario,val_fecha) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-    on conflict (fase,codigo) do update set area=excluded.area, tipo_error=excluded.tipo_error, reportado=excluded.reportado, accion=excluded.accion, val_usuario=excluded.val_usuario, val_fecha=excluded.val_fecha`,
-    [String(fase), clean(codigo), String(fo || ''), f.area, f.tipo, f.reportado, f.accion, String(usuario || ''), now()]);
+  await db.q(`insert into diferencias_info (fase,codigo,fo,area,tipo_error,reportado,accion,detalle,val_usuario,val_fecha) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    on conflict (fase,codigo) do update set area=excluded.area, tipo_error=excluded.tipo_error, reportado=excluded.reportado, accion=excluded.accion, detalle=excluded.detalle, val_usuario=excluded.val_usuario, val_fecha=excluded.val_fecha`,
+    [String(fase), clean(codigo), String(fo || ''), f.area, f.tipo, f.reportado, f.accion, String(f.donde || '').trim().slice(0, 120), String(usuario || ''), now()]);
   return true;
 }
 async function guardarSubsanar(fase, fo, filas, usuario) {
@@ -1502,10 +1530,10 @@ async function guardarSubsanar(fase, fo, filas, usuario) {
 async function getSubsanado(fase, fo) {
   fase = String(fase);
   const inc = await db.q("select codigo, descripcion, status_ini, dif_ini, resuelto, resuelto_por, t_sub_min from incidentes where fase=$1 and situacion='SUBSANADO' order by codigo", [fase]), INF = {}, HEC = {};
-  (await db.q('select codigo, area, tipo_error, reportado, accion from diferencias_info where fase=$1', [fase])).forEach(r => { INF[clean(r.codigo)] = r; });
-  (await db.q("select codigo, paleta, antes, despues from ajustes where fase=$1 and motivo like 'Subsanación%' order by ord", [fase])).forEach(a => { (HEC[clean(a.codigo)] = HEC[clean(a.codigo)] || []).push('Paleta ' + a.paleta + ': ' + a.antes + ' → ' + a.despues + (Number(a.despues) === 0 ? ' (quitado)' : '')); });
+  (await db.q('select codigo, area, tipo_error, reportado, accion, detalle from diferencias_info where fase=$1', [fase])).forEach(r => { INF[clean(r.codigo)] = r; });
+  (await db.q("select codigo, paleta, antes, despues from ajustes where fase=$1 and motivo like 'Subsanación%' order by ord", [fase])).forEach(a => { (HEC[clean(a.codigo)] = HEC[clean(a.codigo)] || []).push('Paleta ' + a.paleta + ': ' + a.antes + ' → ' + a.despues + (Number(a.despues) === 0 ? ' (quitado)' : Number(a.antes) === 0 ? ' (agregada)' : '')); });
   return { items: inc.map(r => { const k = clean(r.codigo), i = INF[k] || {}; return { codigo: k, desc: r.descripcion, status: ST_INC_(r.status_ini), dif: Number(r.dif_ini) || 0, area: i.area || '', tipo: i.tipo_error || '', reportado: i.reportado || '', accion: i.accion || '',
-    resuelto: String(r.resuelto || '').slice(0, 16), por: r.resuelto_por || '', min: r.t_sub_min == null ? '' : Number(r.t_sub_min), hecho: (HEC[k] || []).join(' · ') || 'Sin cambios en paletas' }; }) };
+    resuelto: String(r.resuelto || '').slice(0, 16), por: r.resuelto_por || '', min: r.t_sub_min == null ? '' : Number(r.t_sub_min), hecho: (HEC[k] || []).join(' · ') || 'Sin cambios en paletas', donde: i.detalle || '' }; }) };
 }
 async function adminIncidenteDescartar(t, fase, codigo) { await adm_(t); await db.q("update incidentes set situacion='DESCARTADO' where fase=$1 and codigo=$2", [String(fase), String(codigo)]); return true; }
 async function guardarDifViaje(fase, fo, filas, usuario) {
@@ -1526,7 +1554,7 @@ async function adminReporteDif(t, desde, hasta, conDescartados) {
   if (!inc.length) return { filas: [], fos: 0, avisos: ['No hay diferencias detectadas en ese rango.'], listas: await listasDif_() };
   const fasesI = [...new Set(inc.map(r => String(r.fase)))], HEC = {};      // qué se corrigió en las paletas al subsanar
   (await db.q("select fase, codigo, paleta, antes, despues from ajustes where motivo like 'Subsanación%' and fase in (" + fasesI.map((x, i) => '$' + (i + 1)).join(',') + ') order by ord', fasesI)).forEach(a => {
-    const k = String(a.fase) + '|' + clean(a.codigo); (HEC[k] = HEC[k] || []).push('Paleta ' + a.paleta + ': ' + a.antes + ' → ' + a.despues + (Number(a.despues) === 0 ? ' (quitado)' : '')); });
+    const k = String(a.fase) + '|' + clean(a.codigo); (HEC[k] = HEC[k] || []).push('Paleta ' + a.paleta + ': ' + a.antes + ' → ' + a.despues + (Number(a.despues) === 0 ? ' (quitado)' : Number(a.antes) === 0 ? ' (agregada)' : '')); });
   const fos = [...new Set(inc.map(r => clean(r.fo)).filter(Boolean))], fases = [...new Set(inc.map(r => clean(r.fase)))], avisos = [];
   const abiertas = [...new Set(inc.filter(r => r.situacion === 'ABIERTO').map(r => clean(r.fo)))];
   const eriDe = {}; if (abiertas.length) { const aud = await adminAuditoria(t, abiertas); aud.avisos.forEach(a => avisos.push(a)); aud.eri.forEach(r => { const k = clean(r.fase) + '|' + clean(r.codigo); (eriDe[k] = eriDe[k] || r); }); }
@@ -1545,7 +1573,7 @@ async function adminReporteDif(t, desde, hasta, conDescartados) {
       supervisor: (L[0] && L[0].sup) || '', auditor: r.detectado_por || est[fase] || '', area: i.area || 'Picking', usuario: por, colaborador: R.nombre || '',
       cant: Math.abs(dif), uma: String(m.uma || '').trim(), status, precio, valor: val, abs: Math.abs(val),
       tipo: i.tipo_error || auto, tipoAuto: !i.tipo_error, detalle: i.detalle || '', reportado: i.reportado || '', accion: i.accion || accAuto, accionAuto: !i.accion && !!accAuto,
-      situacion: r.situacion === 'SUBSANADO' ? 'SUBSANADO' : r.situacion === 'DESCARTADO' ? 'DESCARTADO' : 'PENDIENTE', resuelto: String(r.resuelto || '').slice(0, 16), resueltoPor: r.resuelto_por || '', tsub: r.t_sub_min == null ? '' : Number(r.t_sub_min), motivo: r.motivo || '', hecho: (HEC[fase + '|' + cod] || []).join(' · ') || (sub ? 'Sin cambios en paletas' : '') };
+      situacion: r.situacion === 'SUBSANADO' ? 'SUBSANADO' : r.situacion === 'DESCARTADO' ? 'DESCARTADO' : 'PENDIENTE', resuelto: String(r.resuelto || '').slice(0, 16), resueltoPor: r.resuelto_por || '', tsub: r.t_sub_min == null ? '' : Number(r.t_sub_min), motivo: r.motivo || '', hecho: ((HEC[fase + '|' + cod] || []).join(' · ') || (sub ? 'Sin cambios en paletas' : '')) + (sub && i.detalle ? ' · Encontrada en: ' + i.detalle : '') };
   }).sort((a, b) => a.fecha.split('/').reverse().join('').localeCompare(b.fecha.split('/').reverse().join('')) || a.fo.localeCompare(b.fo) || a.fase.localeCompare(b.fase));
   const sinPrecio = [...new Set(filas.filter(f => !f.precio).map(f => f.codigo))];
   if (sinPrecio.length) avisos.push(sinPrecio.length + ' códigos sin precio en MARA (columna PRECIO/VALOR): valor 0.');
@@ -1583,8 +1611,63 @@ async function adminTrazabilidad(t, desde, hasta) {
   return { eventos: ev, resumen: Object.values(R).sort((a, b) => b.puntos - a.puntos), avisos, pesos: W, fos: fos.length };
 }
 
+/* ====================== CRUCE EN CACHÉ, ESPACIO Y LIMPIEZA ======================
+ *  - El cruce por HU de una FO CERRADA se guarda (tabla cruce_cache) y solo se recalcula si cambian sus registros o las cargas de SAP.
+ *  - El picking / entregas de SAP de fases cerradas hace más de N días se borran (lo importante queda: registros, resultados, incidentes y reporte).
+ *  - Ajustes muestra cuánto espacio se usa y avisa antes de llenarse. */
+async function huellaCruce_(fo) {
+  const r = (await db.q('select count(*)::int n, coalesce(sum(cantidad),0)::float s, coalesce(max(ord),0)::bigint m from registros where fo=$1', [String(fo)]))[0];
+  return [r.n, r.s, String(r.m), await cfg_('cache_ver')].join('|');
+}
+async function getCruceHU(fo) {
+  fo = clean(fo); let h = '', cerrada = false;
+  try {
+    const e = (await db.q("select count(*)::int n, count(*) filter (where estado<>'CERRADO')::int ab from estados where fo=$1", [fo]))[0]; cerrada = e.n > 0 && e.ab === 0;
+    if (cerrada) { h = await huellaCruce_(fo); const c = (await db.q('select huella, datos from cruce_cache where fo=$1', [fo]))[0]; if (c && c.huella === h) return JSON.parse(c.datos); }
+  } catch (e) { h = ''; }
+  const R = await calcCruceHU_(fo);
+  if (h && cerrada && R && !R.sinPicking) { try { await db.q('insert into cruce_cache (fo, huella, calculado, datos) values ($1,$2,$3,$4) on conflict (fo) do update set huella=excluded.huella, calculado=excluded.calculado, datos=excluded.datos', [fo, h, now(), JSON.stringify(R)]); } catch (e) { /* sin tabla: se calcula siempre */ } }
+  return R;
+}
+const MANT_DEF_ = { RETENCION_SAP_DIAS: 90, RETENCION_REG_DIAS: 365, DB_LIMITE_MB: 500 };
+async function mantCfg_() { const o = {}; for (const k of Object.keys(MANT_DEF_)) { const n = Number(String(await cfg_(k) || '').replace(',', '.')); o[k] = isFinite(n) && n > 0 ? n : MANT_DEF_[k]; } return o; }
+const hace_ = dias => { const d = new Date(Date.now() - 5 * 3600000 - dias * 86400000); return d.toISOString().slice(0, 10); };
+/** Limpieza: soloContar = true solo cuenta lo que se liberaría. Máx. 40 fases por pasada para no demorar. */
+async function limpiar_(soloContar) {
+  const C = await mantCfg_(), est = await db.q("select fase, f_y_h_fin from estados where estado='CERRADO'"), cS = hace_(C.RETENCION_SAP_DIAS), cR = hace_(C.RETENCION_REG_DIAS);
+  const vieja = (e, c) => { const d = dia_(e.f_y_h_fin); return !!d && d < c; };
+  const fSap = est.filter(e => vieja(e, cS)).map(e => String(e.fase)), fReg = est.filter(e => vieja(e, cR)).map(e => String(e.fase));
+  const cuenta = async (tab, fases) => fases.length ? (await db.q('select count(*)::int n from ' + tab + ' where fase = any($1::text[])', [fases]))[0].n : 0;
+  const R = { fasesSap: fSap.length, fasesReg: fReg.length, picking: await cuenta('picking', fSap), entregas: await cuenta('stock_entregas', fSap), registros: await cuenta('registros', fReg), borrado: !soloContar };
+  if (!soloContar) {
+    const a = fSap.slice(0, 40), b = fReg.slice(0, 40);
+    if (a.length) { await db.q('delete from picking where fase = any($1::text[])', [a]); await db.q('delete from stock_entregas where fase = any($1::text[])', [a]); }
+    if (b.length) for (const tab of ['registros', 'ajustes', 'comentarios_codigo', 'resultados']) await db.q('delete from ' + tab + ' where fase = any($1::text[])', [b]);
+    await db.q("delete from cruce_cache where calculado < $1", [cR]).catch(() => { });
+    R.restantes = Math.max(0, fSap.length - a.length) + Math.max(0, fReg.length - b.length);
+  }
+  return R;
+}
+/** Se corre sola como máximo una vez al día (la primera persona que abre el día no nota casi nada: son pocas fases por pasada). */
+async function mantenimientoDiario_() {
+  try { const hoy = hace_(0); if (await cfg_('mant_dia') === hoy) return; await db.q("insert into config(clave,valor) values('mant_dia',$1) on conflict (clave) do update set valor=excluded.valor", [hoy]); await limpiar_(false); } catch (e) { /* no frena la app */ }
+}
+async function adminAlmacenamiento(t) {
+  await soloAdmin_(t); const C = await mantCfg_();
+  const tot = (await db.q('select pg_database_size(current_database())::float b'))[0].b;
+  const tabs = await db.q("select c.relname t, pg_total_relation_size(c.oid)::float b, c.reltuples::bigint n from pg_class c join pg_namespace s on s.oid=c.relnamespace where c.relkind='r' and s.nspname='public' order by b desc limit 8");
+  const L = await limpiar_(true);
+  return { mb: Math.round(tot / 1048576 * 10) / 10, limiteMB: C.DB_LIMITE_MB, pct: Math.round(tot / 1048576 / C.DB_LIMITE_MB * 100), cfg: C, tablas: tabs.map(r => ({ tabla: r.t, mb: Math.round(Number(r.b) / 1048576 * 10) / 10, filas: Math.max(0, Number(r.n)) })), pendiente: L };
+}
+async function almacenamientoSet(t, o) {
+  await soloAdmin_(t); o = o || {};
+  for (const k of Object.keys(MANT_DEF_)) if (k in o) { const n = Number(String(o[k]).replace(',', '.')); if (!isFinite(n) || n <= 0) throw new Error(k + ' debe ser un número mayor que 0.'); await db.q('insert into config(clave,valor) values($1,$2) on conflict (clave) do update set valor=excluded.valor', [k, String(n)]); }
+  return true;
+}
+async function adminLimpiar(t) { await soloAdmin_(t); return await limpiar_(false); }
+
 /* ====================== API (lo que antes se llamaba con google.script.run) ====================== */
 export const API = { getValidadores, getMara, buscarCodigo, getFOs, iniciar, guardarPaleta, getAcumulado, finalizar, reabrirFase, guardarComentario, guardarComCod, finModulado, getCruceHU,
   adminLogin, adminFases, adminSugerirFO, adminAsignarFO, adminCerrar, adminReabrir, adminRegistros, adminGuardarPaleta, adminCargar, adminBorrarFO, adminAjustes, adminFinModulado,
-  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas, adminCargasFase, adminFaseDetalle, getListasDif, difListasGet, difListasSet, getDifViaje, guardarDifViaje, adminDifGuardar, adminReporteDif, adminIncidenteDescartar, getSubsanar, guardarSubsanar, guardarFichaSub, getSubsanado, adminTrazabilidad,
+  adminSetLimite, adminTeorico, adminViaje, adminCruce, adminCruceHU, adminComCod, adminConstancia, adminSetDespachador, adminCargarUsuarios, adminAuditoria, adminSyncDrive, adminAsignarEntregas, adminCargasFase, adminFaseDetalle, getListasDif, difListasGet, difListasSet, getDifViaje, guardarDifViaje, adminDifGuardar, adminReporteDif, adminIncidenteDescartar, getSubsanar, guardarSubsanar, guardarFichaSub, getSubsanado, adminTrazabilidad, adminAlmacenamiento, almacenamientoSet, adminLimpiar,
   authEstado, authCrearPrimera, authLogin, authYo, cuentasListar, cuentasGuardar, cuentasLote, cuentasEliminar, platConfigGet, platConfigSet };

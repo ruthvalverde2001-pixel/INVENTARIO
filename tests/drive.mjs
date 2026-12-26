@@ -16,7 +16,7 @@ let hits = 0;
 globalThis.fetch = async u => { hits++; return { ok: true, status: 200, text: async () => (String(u).includes('l400') ? L400 : DIN) }; };
 const { API, setDB } = await import('../supabase/functions/api/core.js');
 const pg = new PGlite();
-for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql', '20260105000000_diferencias.sql', '20260106000000_incidentes.sql', '20260107000000_incidentes_columnas.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
+for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql', '20260105000000_diferencias.sql', '20260106000000_incidentes.sql', '20260107000000_incidentes_columnas.sql', '20260108000000_drive_fases.sql', '20260109000000_cache_y_espacio.sql']) await pg.exec(readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8'));
 const wrap = c => ({ q: async (t, p = []) => (await c.query(t, p)).rows, tx: fn => c.transaction(tx => fn(wrap(tx))) });
 setDB(wrap(pg));
 const t = (await API.authCrearPrimera('ruth', 'Ruth', 'secreto1')).token;
@@ -47,6 +47,11 @@ const h0 = hits; await API.getFOs(); assert.equal(hits, h0); console.log('  ✔ 
 // corregir el picking de E4 (llega la fase con 5,6) -> se reasigna sola
 await pg.query("insert into picking (fase, producto, status, ctd_prev, ctd_real) values ('4000005599','5','C',1,1),('4000005599','6','C',1,1)");
 const a = await API.adminAsignarEntregas(t); assert.equal((await fo('E4')).fase, '4000005599'); console.log('  ✔ ' + a.msg.split('\n')[0]);
+// L400 guarda los canales de TODAS las fases: una fase que ya no está en DINAMICA (CERRADO) conserva su canal
+await API.adminSyncDrive(t);
+assert.equal((await pg.query("select canal_sistema from drive_fases where fase='4000005489'")).rows[0].canal_sistema, 'CNL-OUT-98');
+const card = (await API.getFOs()).find(c => c.fase === '4000005489'); assert.ok(card, 'la fase aparece por su picking'); assert.equal(card.sis, 'CNL-OUT-98');
+console.log('  ✔ fase fuera de DINAMICA: el canal sale de L400');
 // si el Drive falla no rompe y no borra
 globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => '' });
 await assert.rejects(() => API.adminSyncDrive(t), /500/); assert.equal((await pg.query('select count(*)::int n from dinamica_drive')).rows[0].n, 2);

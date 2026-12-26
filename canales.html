@@ -135,6 +135,7 @@ td{padding:10px;border-bottom:1px solid #dde;font-size:14px}.ic{border:0;backgro
  <div class="top" style="margin:14px 0"><span class="btn k sm" id="palT">PALETA 1</span><button class="btn r sm" id="cb" style="display:none" onclick="verReg()">CANCELAR</button>
   <button class="btn sm" id="bor" style="background:#fff;color:#111;border:1px solid #ccc" onclick="limpiar(1)">BORRAR</button>
   <button class="btn o sm" id="mn" onclick="menu()">MENU</button></div>
+ <button class="btn" id="vrg" style="margin:0 0 10px;background:#fff;color:#0f2150;border:2px solid #0f2150" onclick="verRegDeCaptura()">📋 VER REGISTROS</button>
  <div class="hurow"><div><label>1° HU DE LA PALETA (escanee la etiqueta)</label><input id="hu" placeholder="Escanee el HU" autocomplete="off" autocapitalize="characters" enterkeyhint="next"></div>
   <button class="btn o sm" style="margin-bottom:4px" onclick="huSN()">SN</button></div>
  <small style="color:#888">Sin etiqueta o ilegible: pulse SN. El sistema le asigna el HU real por los códigos y cantidades.</small>
@@ -302,6 +303,7 @@ function abrir(i){S.cur=S.fos[i];if(S.cur.fo){const k0=kc();gq('getAcumulado',S.
  ${c&&S.cur.sub?`<button class="btn r" onclick="subsanar()">SUBSANAR DIFERENCIAS (${S.cur.sub})</button>`:''}
  ${c?`<button class="btn" style="background:#e8f1ff;color:#0f2150;border:1.5px solid #1a46a8" onclick="verSubsanado()">👁 VER LO SUBSANADO</button>`:''}
  <button class="btn b" ${c&&!S.cur.sub?'':'disabled style="opacity:.4"'} onclick="coment()">COMENTARIO</button>${c?(S.cur.sub?'<p style="text-align:center;font-size:12px;color:#c00;margin:0">Primero subsane las diferencias</p>':''):'<p style="text-align:center;font-size:12px;color:#888;margin:0">El comentario se habilita al cerrar la validación</p>'}`)}
+function verRegDeCaptura(){if(S.items.length&&!S.edit&&!confirm('Hay códigos sin finalizar en esta paleta. Si sale se perderán. ¿Ver los registros?'))return;S.items=[];S.edit=null;S.hu='';verReg()}
 function menu(){
  if(S.items.length&&!S.edit&&!confirm('Hay códigos sin finalizar en esta paleta. Si sale se perderán. ¿Salir al menú?'))return;
  cerrar();S.items=[];S.edit=null;S.hu='';show('lista');renderFOs();cargarFOs(true)}
@@ -505,7 +507,22 @@ function fichaHtml(c){const f=fichaDe(c);if(!f)return'';const L=S.subInfo.listas
  ${lb('TIPO DE ERROR')}${sel('tipo',L.tipo,'Seleccione…')}
  ${lb('REPORTADO A')}${sel('reportado',L.reportado,'Seleccione a quién se reportó…')}
  ${lb('ACCIÓN')}${sel('accion',L.accion,'Seleccione la acción…')}
+ ${it.status==='FALTANTE'?`${lb('¿DÓNDE SE ENCONTRÓ? (canal o ubicación)')}<input list="dlc" value="${esc(f.donde||'')}" onchange="fiDonde(this.value)" placeholder="Ej.: canal de otra fase, rack…" style="width:100%;padding:11px;font-size:15px;border:1.5px solid #9bb;border-radius:10px"><datalist id="dlc">${(S.subInfo.canales||[]).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+ ${hallHtml(it)}`:''}
  <button class="btn" style="margin:12px 0 0" onclick="fiSave()">💾 GUARDAR DATOS DEL REPORTE</button></div>`}
+function hallHtml(it){S.add=S.add||{hu:'',cant:''};const H=it.hallados||[];
+ return `<div style="margin-top:12px;border-top:1px dashed #8bb4ee;padding-top:10px"><div style="font-size:12px;font-weight:800;color:#0f2150">🔎 PALETAS QUE FALTAN (solo paletas completas; los bultos sueltos se corrigen editando cantidades)</div>
+ ${H.length?H.map((h,n)=>`<div style="margin:6px 0;padding:8px;border:1.5px solid #5aa87a;border-radius:10px;background:#f3fbf6;font-size:12px">Otro validador la registró en su viaje: <b>HU ${esc(h.hu||h.huReg)}</b> · ${h.cant} bultos${h.completa?'':' (mezclada con otros códigos)'}<br>FO ${esc(h.fo)} · fase ${esc(h.fase)} (paleta ${esc(h.pal)}) · ${esc(h.canal||'canal s/d')} · ${esc(h.validador||'')}<button class="btn" style="margin:6px 0 0;padding:8px;font-size:13px" onclick="addHallada(${n})">➕ AGREGAR A ESTE VIAJE</button></div>`).join(''):'<div style="font-size:12px;color:#666;margin:4px 0">Ningún otro validador la ha registrado todavía. Si la encuentra usted, agréguela:</div>'}
+ <div style="display:flex;gap:6px;margin-top:6px"><input id="adH" placeholder="HU de la paleta" value="${esc(S.add.hu)}" oninput="S.add.hu=this.value" style="flex:2;padding:10px;font-size:14px;border:1.5px solid #9bb;border-radius:10px"><input id="adC" type="number" inputmode="numeric" placeholder="Bultos" value="${esc(S.add.cant)}" oninput="S.add.cant=this.value" style="flex:1;padding:10px;font-size:14px;border:1.5px solid #9bb;border-radius:10px"></div>
+ <button class="btn" style="margin:8px 0 0;background:#fff;color:#0f2150;border:2px solid #0f2150" onclick="addPal()">➕ AGREGAR PALETA ENCONTRADA</button></div>`}
+function fiDonde(v){const f=fichaDe(S.palFiltro);if(f)f.donde=v}
+async function addHallada(n){const it=S.subInfo.items.find(x=>x.codigo===S.palFiltro),h=it.hallados[n],f=fichaDe(S.palFiltro);if(!f.donde)f.donde=[h.canal,'fase '+h.fase].filter(Boolean).join(' · ');await addPal(h.hu||h.huReg,h.cant)}
+async function addPal(hu,cant){const c=S.palFiltro,it=S.subInfo.items.find(x=>x.codigo===c),f=fichaDe(c);hu=hu!=null?hu:S.add.hu;cant=cant!=null?cant:S.add.cant;
+ const H=huN(hu);if(!H)return toast('Escanee o escriba el HU de la paleta (o SN)');cant=Math.round(+cant);if(!(cant>0))return toast('Indique los bultos de la paleta');
+ const k=Math.max(0,...Object.keys(S.pe||{}).map(Number))+1,fo={fase:S.cur.fase,fo:S.cur.fo,sis:S.cur.sis,fis:S.cur.fis,user:S.user,motivo:'Subsanación (corrección de paletas)'};
+ const d=await g('guardarPaleta',fo,k,[{codigo:c,desc:it.desc,cant}],H);if(!d)return;
+ S.cache[kc()]=d;invalidar(fo.fo,kc());S.lines=d.lines;S.add={hu:'',cant:''};const a=d.vf.find(x=>x.codigo===c);it.ahora=a?a.reg-a.esp:0;
+ if(f&&!f.accion)f.accion='Se repuso la mercadería';pintarReg(d);toast('Paleta '+k+' agregada ✔'+(it.ahora===0?' · el código ya cuadra':''))}
 function fiSet(k,v){const f=fichaDe(S.palFiltro);if(!f)return;f[k]=v;const d=S.cache[kc()];if(d)$('acp').innerHTML=palCards(d)}
 async function fiSave(quiet){const c=S.palFiltro,f=fichaDe(c);if(!f)return true;
  if(!(f.area&&f.tipo&&f.reportado&&f.accion)){if(!quiet)toast('Complete área, tipo de error, a quién se reportó y la acción');return false}

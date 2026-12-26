@@ -72,3 +72,17 @@ El Reporte de diferencias trae la columna **Qué se hizo al subsanar** (qué pal
 ## Subsanar: datos del reporte al corregir la paleta
 
 Al subsanar, en la pantalla donde se edita la paleta del código aparece la ficha **Datos para el reporte**: Área (se sugiere por la cola del HU: cola que empieza con PICK = Picking, otra = Extracción), Tipo de error (Código x otro (Planta), Paletizado (planta), Etiqueta errada (planta), Error de Picking, Error de Extracción, Confusión de canal), Reportado a (Supervisor, Analista, Asistente de despacho, Monitor) y Acción (Se repuso / Se retiró la mercadería, Se movió de canal). Se guarda con la paleta; sin esos datos no se puede terminar la subsanación. Al terminar se vuelve al menú «¿Qué desea hacer?», que tiene **👁 Ver lo subsanado**. Las listas se editan en Ajustes («Restablecer lo recomendado» las devuelve a estas).
+
+## Canales de fases que ya no están en DINAMICA
+
+Al sincronizar el Drive se guarda el canal de sistema, el canal físico y el cono de **todas** las fases de L400 (tabla `drive_fases`, migración `20260108`). Si una fase deja de estar en DINAMICA (o se borran sus registros), sus canales se completan desde L400. En la captura de paletas hay un botón **📋 VER REGISTROS**.
+
+## Faltan paletas completas (dejadas en otro lugar)
+
+Al subsanar un faltante, la ficha del código permite **agregar la paleta encontrada** (HU + bultos) y pregunta **dónde se encontró** (lista de canales o texto). Si otro validador ya registró esa paleta en su viaje (se reconoce por HU y por contenido), aparece como sugerencia con un botón «Agregar a este viaje». Esto aplica a paletas completas; los bultos sueltos se corrigen editando cantidades (pueden venir de picking de más o de menos). El reporte indica «Paleta N: 0 → X (agregada)» y «Encontrada en: …».
+
+## Rendimiento, espacio y respaldo
+
+- **Cruce guardado:** el cruce por HU de una FO cerrada se guarda (`cruce_cache`) y solo se recalcula si cambian sus registros o se carga un archivo nuevo de SAP. La Trazabilidad y «Ver lo subsanado» ya no releen todo el picking.
+- **Limpieza automática (1 vez al día):** se borran el picking y las entregas de SAP de fases **cerradas** con más de 90 días y los registros de validación con más de 365 (configurable en Ajustes → «Espacio y respaldo»). Se conservan incidentes, reporte, estados y el cruce ya calculado. Ajustes muestra el espacio usado y avisa desde 70 %.
+- **Respaldo:** el workflow «Respaldo diario de la base de datos» (GitHub Actions, 3 a.m. Lima) guarda estructura + datos por 30 días con los mismos secretos del despliegue. Úsalo en un repositorio **privado** (el respaldo incluye datos de personas).

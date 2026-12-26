@@ -6,7 +6,7 @@ const { API, setDB } = await import('../supabase/functions/api/core.js');
 const pg = new PGlite(), M = f => readFileSync(new URL('../supabase/migrations/' + f, import.meta.url), 'utf8');
 for (const f of ['20260101000000_schema.sql', '20260102000000_config.sql', '20260103000000_cuentas.sql', '20260104000000_clave_cifrada.sql', '20260105000000_diferencias.sql']) await pg.exec(M(f));
 await pg.exec("create table incidentes (fase text not null, codigo text not null, fo text, descripcion text, status_ini text, dif_ini double precision, esperado double precision, registrado_ini double precision, detectado text, detectado_por text, situacion text not null default 'ABIERTO', dif_actual double precision, resuelto text, resuelto_por text, primary key (fase, codigo))");   // versión vieja, sin motivo
-await pg.exec(M('20260106000000_incidentes.sql')); await pg.exec(M('20260107000000_incidentes_columnas.sql'));
+await pg.exec(M('20260106000000_incidentes.sql')); await pg.exec(M('20260107000000_incidentes_columnas.sql', '20260108000000_drive_fases.sql', '20260109000000_cache_y_espacio.sql'));
 const wrap = c => ({ q: async (t, p = []) => (await c.query(t, p)).rows, tx: fn => c.transaction(tx => fn(wrap(tx))) });
 setDB(wrap(pg));
 const ok = m => console.log('  ✔ ' + m);

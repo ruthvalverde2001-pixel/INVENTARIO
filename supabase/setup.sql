@@ -167,3 +167,15 @@ alter table incidentes add column if not exists resuelto_por text;
 alter table incidentes add column if not exists motivo text;
 alter table incidentes add column if not exists t_sub_min double precision;
 alter table incidentes add column if not exists motivo_reapertura text;
+-- Canales y cono de TODAS las fases de L400 (L400 es la base de la que nace DINAMICA): sirven cuando una fase ya no está en DINAMICA
+create table if not exists drive_fases (
+  fase text primary key, fo_real text, canal_sistema text, canal_fisico text, cono text
+);
+alter table drive_fases enable row level security;
+-- Cruce de HU guardado (solo FO cerradas) + índices que aceleran los reportes
+create table if not exists cruce_cache (fo text primary key, huella text, calculado text, datos text);
+alter table cruce_cache enable row level security;
+create index if not exists resultados_fase_idx on resultados (fase);
+create index if not exists ajustes_fase_idx on ajustes (fase);
+create index if not exists registros_codigo_idx on registros (codigo);
+create index if not exists stock_entregas_fase_idx on stock_entregas (fase);
